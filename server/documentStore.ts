@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DocumentCategory, RefundDocumentRef } from '../src/types/refund.ts';
+import { DATA_DIR } from './storage.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
 const DOCS_DIR = path.resolve(DATA_DIR, 'documents');
 const DEMO_DOCS_DIR = path.resolve(DATA_DIR, 'demo', 'documents');
 

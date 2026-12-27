@@ -27,8 +27,8 @@ import {
   type DocumentStore,
 } from './documentStore.ts';
 import type { SafeUserProfile } from './types.ts';
+import { DATA_DIR } from './storage.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
 const REFUNDS_FILE = path.resolve(DATA_DIR, 'refunds.json');
 const DEMO_REFUNDS_FILE = path.resolve(DATA_DIR, 'demo', 'refunds.json');
 

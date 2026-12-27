@@ -17,8 +17,8 @@ import {
   type ServerSession,
   type StoreReviewNote,
 } from './types.ts';
+import { DATA_DIR } from './storage.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
 const AUTH_FILE = path.resolve(DATA_DIR, 'auth.json');
 
 const SHORT_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
