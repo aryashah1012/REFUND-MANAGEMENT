@@ -27,6 +27,7 @@ interface ManagerSidebarProps {
   onCloseMobile: () => void;
   onSwitchToOfficer: () => void;
   onSwitchPortal: () => void;
+  isDemoMode?: boolean;
 }
 
 const NAV_ITEMS: { key: ManagerNavKey; label: string; icon: typeof LayoutDashboard }[] = [
@@ -53,6 +54,7 @@ export function ManagerSidebar({
   onCloseMobile,
   onSwitchToOfficer,
   onSwitchPortal,
+  isDemoMode,
 }: ManagerSidebarProps) {
   const partnerBanks = getBanksForCompany(paymentCompanyId);
 
@@ -181,7 +183,7 @@ export function ManagerSidebar({
           onClick={onSwitchPortal}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition-colors"
         >
-          <span>All Portals (Dev Preview)</span>
+          <span>{isDemoMode ? 'Switch Demo Portal' : 'All Portals (Dev Preview)'}</span>
         </button>
       </div>
     </div>

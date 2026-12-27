@@ -876,6 +876,19 @@ class AuthStore {
       return null;
     }
 
+    if (session.isDemo) {
+      const profile = this.buildDemoProfile(session.portal, {
+        storeId: session.activeStoreId,
+        paymentCompanyId: session.activePaymentCompanyId,
+        bankId: session.activeBankId,
+        paymentCompanyRole: session.paymentCompanyRole,
+        officerId: session.officerId,
+        officerName: session.officerName,
+      });
+      if (!profile) return null;
+      return { session, user: profile };
+    }
+
     const user = this.users.find((u) => u.id === session.userId);
     if (!user) return null;
     if (user.role === 'store_staff' && (user.registrationStatus ?? 'approved') !== 'approved') {
@@ -1265,6 +1278,180 @@ class AuthStore {
         }
       }
     }
+    this.persist();
+
+    return {
+      ok: true,
+      user: profile,
+      rawToken,
+      expiresAt,
+    };
+  }
+
+  /**
+   * Public Interactive Demo Mode helpers.
+   * Built strictly from static SEED_ACCOUNTS metadata (never exposes real
+   * self-registered users, password hashes, or personal emails).
+   */
+  private buildDemoProfile(
+    portal: PortalSlug,
+    selection: {
+      storeId?: string;
+      paymentCompanyId?: string;
+      bankId?: string;
+      paymentCompanyRole?: 'manager' | 'officer';
+      officerId?: string;
+      officerName?: string;
+    }
+  ): SafeUserProfile | null {
+    const expectedRole = PORTAL_TO_ROLE[portal];
+    const candidates = SEED_ACCOUNTS.filter(
+      (a) => a.portal === portal && a.role === expectedRole
+    );
+    if (candidates.length === 0) return null;
+
+    let selected: SeedAccountDef | undefined;
+    if (portal === 'store' && selection.storeId) {
+      selected = candidates.find((a) => a.storeId === selection.storeId);
+    } else if (portal === 'payment-company' && selection.paymentCompanyId) {
+      selected = candidates.find((a) => a.paymentCompanyId === selection.paymentCompanyId);
+    } else if (portal === 'bank' && selection.bankId) {
+      selected = candidates.find((a) => a.bankId === selection.bankId);
+    }
+
+    const target = selected ?? candidates[0];
+    const company = getPaymentCompanyById(target.paymentCompanyId);
+    const bank = getBankById(target.bankId);
+    const demoSlug = target.id.replace(/^usr-/, '');
+
+    const profile: SafeUserProfile = {
+      id: `demo-${demoSlug}`,
+      email: `demo.${demoSlug}@demo.paysorter.local`,
+      name: target.name,
+      role: target.role,
+      portal: target.portal,
+      storeId: target.storeId,
+      storeName: target.storeName,
+      storeCity: target.storeCity,
+      paymentCompanyId: target.paymentCompanyId,
+      paymentCompanyName: company?.name,
+      desk: target.desk,
+      bankId: target.bankId,
+      bankInstitution: bank?.name ?? target.bankInstitution,
+      isDemo: true,
+    };
+
+    if (portal === 'payment-company') {
+      const subRole = selection.paymentCompanyRole ?? 'manager';
+      profile.paymentCompanyRole = subRole;
+      if (subRole === 'officer' && selection.officerId) {
+        profile.officerId = selection.officerId;
+        if (selection.officerName) {
+          profile.officerName = selection.officerName;
+        }
+      }
+    }
+
+    return profile;
+  }
+
+  getDemoOptions(): {
+    stores: {
+      storeId: string;
+      storeName: string;
+      storeCity: string;
+      paymentCompanyId: string;
+      paymentCompanyName: string;
+    }[];
+    paymentCompanies: { id: string; name: string; shortName: string }[];
+    banks: { id: string; name: string; shortName: string }[];
+  } {
+    const stores = SEED_ACCOUNTS.filter(
+      (a) => a.role === 'store_staff' && Boolean(a.storeId)
+    ).map((a) => {
+      const companyId = a.paymentCompanyId ?? 'PC-PAYSORTER-01';
+      const company = getPaymentCompanyById(companyId);
+      return {
+        storeId: a.storeId!,
+        storeName: a.storeName ?? a.name,
+        storeCity: a.storeCity ?? 'India',
+        paymentCompanyId: companyId,
+        paymentCompanyName: company?.shortName ?? company?.name ?? companyId,
+      };
+    });
+
+    const paymentCompanies = SEED_ACCOUNTS.filter(
+      (a) => a.role === 'support_agent' && Boolean(a.paymentCompanyId)
+    ).reduce<{ id: string; name: string; shortName: string }[]>((acc, a) => {
+      const id = a.paymentCompanyId!;
+      if (acc.some((item) => item.id === id)) return acc;
+      const company = getPaymentCompanyById(id);
+      acc.push({
+        id,
+        name: company?.name ?? a.desk ?? id,
+        shortName: company?.shortName ?? id,
+      });
+      return acc;
+    }, []);
+
+    const banks = SEED_ACCOUNTS.filter(
+      (a) => a.role === 'bank_ops' && Boolean(a.bankId)
+    ).reduce<{ id: string; name: string; shortName: string }[]>((acc, a) => {
+      const id = a.bankId!;
+      if (acc.some((item) => item.id === id)) return acc;
+      const bank = getBankById(id);
+      acc.push({
+        id,
+        name: bank?.name ?? a.bankInstitution ?? id,
+        shortName: bank?.shortName ?? id,
+      });
+      return acc;
+    }, []);
+
+    return { stores, paymentCompanies, banks };
+  }
+
+  createDemoSession(input: {
+    portal: PortalSlug;
+    storeId?: string;
+    paymentCompanyId?: string;
+    bankId?: string;
+    paymentCompanyRole?: 'manager' | 'officer';
+    officerId?: string;
+    officerName?: string;
+  }):
+    | { ok: true; user: SafeUserProfile; rawToken: string; expiresAt: number }
+    | { ok: false; status: number; message: string } {
+    const profile = this.buildDemoProfile(input.portal, input);
+    if (!profile) {
+      return {
+        ok: false,
+        status: 404,
+        message: 'No demo workspace is available for this portal.',
+      };
+    }
+
+    const rawToken = generateOpaqueToken();
+    const now = Date.now();
+    const expiresAt = now + PERSISTENT_SESSION_TTL_MS;
+
+    this.sessions = this.sessions.filter((s) => s.expiresAt > now);
+    this.sessions.push({
+      tokenHash: hashOpaqueToken(rawToken),
+      userId: profile.id,
+      role: profile.role,
+      portal: profile.portal,
+      keepLoggedIn: true,
+      createdAt: now,
+      expiresAt,
+      activeStoreId: profile.storeId,
+      activePaymentCompanyId: profile.paymentCompanyId,
+      activeBankId: profile.bankId,
+      paymentCompanyRole: profile.paymentCompanyRole,
+      officerId: profile.officerId,
+      officerName: profile.officerName,
+      isDemo: true,
+    });
     this.persist();
 
     return {

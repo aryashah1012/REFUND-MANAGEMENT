@@ -62,9 +62,14 @@ import { BankQueueView } from './components/bank/BankQueueView';
 import { BankCaseDrawer } from './components/bank/BankCaseDrawer';
 import { DeveloperPortalSelector } from './components/dev/DeveloperPortalSelector';
 import { DevPreviewBar } from './components/dev/DevPreviewBar';
+import { DemoPortalSelector } from './components/demo/DemoPortalSelector';
+import { DemoModeBar } from './components/demo/DemoModeBar';
 
 type ParsedRoute =
   | { kind: 'landing' }
+  | { kind: 'demo' }
+  | { kind: 'demo_pc_selector' }
+  | { kind: 'dev' }
   | { kind: 'login'; portal: PortalSlug }
   | { kind: 'forgot'; portal: PortalSlug }
   | { kind: 'register_store' }
@@ -72,6 +77,9 @@ type ParsedRoute =
 
 function parsePathname(pathname: string): ParsedRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/demo') return { kind: 'demo' };
+  if (clean === '/demo/payment-company') return { kind: 'demo_pc_selector' };
+  if (clean === '/dev') return { kind: 'dev' };
   if (clean === '/register/store') return { kind: 'register_store' };
   if (clean === '/login/store') return { kind: 'login', portal: 'store' };
   if (clean === '/login/payment-company') return { kind: 'login', portal: 'payment-company' };
@@ -123,6 +131,18 @@ export default function App() {
   const [bankMobileOpen, setBankMobileOpen] = useState(false);
   const [selectedBankCase, setSelectedBankCase] = useState<RefundRecord | null>(null);
 
+  // Interactive Demo Mode state (isolated sandbox, enabled in dev & production)
+  const [demoOptions, setDemoOptions] = useState<OwnerWorkspaceOptions | null>(null);
+  const [demoStoreId, setDemoStoreId] = useState('');
+  const [demoCompanyId, setDemoCompanyId] = useState('');
+  const [demoBankId, setDemoBankId] = useState('');
+  const [demoOfficerId, setDemoOfficerId] = useState<string>(SUPPORT_OFFICERS[0].id);
+  const [demoEnteringPortal, setDemoEnteringPortal] = useState<PortalSlug | null>(null);
+  const [demoEnteringRole, setDemoEnteringRole] = useState<PaymentCompanySubRole | null>(null);
+  const [demoError, setDemoError] = useState<string | null>(null);
+  const [demoSwitchingEntity, setDemoSwitchingEntity] = useState(false);
+  const [demoResetting, setDemoResetting] = useState(false);
+
   // Temporary Developer Preview state (only active when backend enables DEV_PREVIEW_MODE)
   const [devPreviewEnabled, setDevPreviewEnabled] = useState(false);
   const [devOptions, setDevOptions] = useState<OwnerWorkspaceOptions | null>(null);
@@ -153,7 +173,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Check Developer Preview status and active HttpOnly cookie session on startup
+  // Check Developer Preview status, Demo options, and active HttpOnly cookie session on startup
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -162,9 +182,13 @@ export default function App() {
         enabled?: boolean;
         options?: OwnerWorkspaceOptions;
       }>('/api/dev-preview/status'),
+      apiRequest<{
+        ok: boolean;
+        options?: OwnerWorkspaceOptions;
+      }>('/api/demo/options'),
       apiRequest<{ ok: boolean; authenticated?: boolean; user?: AuthUser }>('/api/auth/me'),
     ])
-      .then(([devRes, authRes]) => {
+      .then(([devRes, demoRes, authRes]) => {
         if (!active) return;
         if (devRes.ok && devRes.data.enabled) {
           setDevPreviewEnabled(true);
@@ -177,6 +201,12 @@ export default function App() {
         } else {
           setDevPreviewEnabled(false);
         }
+        if (demoRes.ok && demoRes.data.options) {
+          setDemoOptions(demoRes.data.options);
+          setDemoStoreId(demoRes.data.options.stores[0]?.storeId ?? '');
+          setDemoCompanyId(demoRes.data.options.paymentCompanies[0]?.id ?? '');
+          setDemoBankId(demoRes.data.options.banks[0]?.id ?? '');
+        }
         if (authRes.ok && authRes.data.authenticated && authRes.data.user) {
           const loadedUser = authRes.data.user;
           setCurrentUser(loadedUser);
@@ -185,8 +215,17 @@ export default function App() {
               setPcSubRole(loadedUser.paymentCompanyRole);
             }
             if (loadedUser.officerId) {
-              setActiveOfficerId(loadedUser.officerId);
+              if (loadedUser.isDemo) {
+                setDemoOfficerId(loadedUser.officerId);
+              } else {
+                setActiveOfficerId(loadedUser.officerId);
+              }
             }
+          }
+          if (loadedUser.isDemo) {
+            if (loadedUser.storeId) setDemoStoreId(loadedUser.storeId);
+            if (loadedUser.paymentCompanyId) setDemoCompanyId(loadedUser.paymentCompanyId);
+            if (loadedUser.bankId) setDemoBankId(loadedUser.bankId);
           }
         } else {
           setCurrentUser(null);
@@ -201,13 +240,14 @@ export default function App() {
   }, []);
 
   const getCacheKeyForUser = useCallback((user: AuthUser): string => {
-    if (user.portal === 'store') return `store:${user.storeId ?? ''}`;
+    const scope = user.isDemo ? 'demo' : 'real';
+    if (user.portal === 'store') return `${scope}:store:${user.storeId ?? ''}`;
     if (user.portal === 'payment-company') {
       const subRole = user.paymentCompanyRole ?? 'default';
       const off = user.officerId ?? '';
-      return `payment-company:${user.paymentCompanyId ?? ''}:${subRole}:${off}`;
+      return `${scope}:payment-company:${user.paymentCompanyId ?? ''}:${subRole}:${off}`;
     }
-    return `bank:${user.bankId ?? ''}`;
+    return `${scope}:bank:${user.bankId ?? ''}`;
   }, []);
 
   // Fetch central shared refund records whenever a user signs in or switches entity
@@ -257,12 +297,15 @@ export default function App() {
       setRecords(portalRecordsCache[cacheKey]);
     }
     refreshRecords();
-    if (currentUser.role === 'support_agent') {
+    if (currentUser.role === 'support_agent' && !currentUser.isDemo) {
       refreshStoreRegistrations();
+    } else if (currentUser.isDemo) {
+      setStoreRegistrations([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     currentUser?.id,
+    currentUser?.isDemo,
     currentUser?.role,
     currentUser?.storeId,
     currentUser?.paymentCompanyId,
@@ -369,29 +412,157 @@ export default function App() {
     [devStoreId, devCompanyId, devBankId, pcSubRole, activeOfficerId, navigate]
   );
 
+  const enterDemoPortal = useCallback(
+    async (
+      portal: PortalSlug,
+      overrides?: {
+        storeId?: string;
+        paymentCompanyId?: string;
+        bankId?: string;
+        paymentCompanyRole?: PaymentCompanySubRole;
+        officerId?: string;
+        officerName?: string;
+      }
+    ): Promise<boolean> => {
+      setDemoError(null);
+      setPcError(null);
+      if (overrides?.paymentCompanyRole) {
+        setDemoEnteringRole(overrides.paymentCompanyRole);
+      }
+      setDemoEnteringPortal(portal);
+      if (overrides) {
+        setDemoSwitchingEntity(true);
+      }
+      const storeId = overrides?.storeId ?? (demoStoreId || undefined);
+      const paymentCompanyId = overrides?.paymentCompanyId ?? (demoCompanyId || undefined);
+      const bankId = overrides?.bankId ?? (demoBankId || undefined);
+      const paymentCompanyRole =
+        portal === 'payment-company'
+          ? overrides?.paymentCompanyRole ?? pcSubRole ?? 'manager'
+          : undefined;
+      const targetOfficerId =
+        portal === 'payment-company' && paymentCompanyRole === 'officer'
+          ? overrides?.officerId ?? demoOfficerId
+          : undefined;
+      const targetOfficerObj = targetOfficerId
+        ? SUPPORT_OFFICERS.find((o) => o.id === targetOfficerId) ?? SUPPORT_OFFICERS[0]
+        : undefined;
+
+      try {
+        const res = await apiRequest<{ ok: boolean; user?: AuthUser; message?: string }>(
+          '/api/demo/enter',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              portal,
+              storeId,
+              paymentCompanyId,
+              bankId,
+              paymentCompanyRole,
+              officerId: targetOfficerObj?.id,
+              officerName: targetOfficerObj?.name,
+            }),
+          }
+        );
+        if (!res.ok || !res.data.ok || !res.data.user) {
+          const msg = res.data.message ?? 'Could not open demo portal.';
+          setDemoError(msg);
+          setPcError(msg);
+          return false;
+        }
+        const nextUser = res.data.user;
+        if (nextUser.storeId && portal === 'store') setDemoStoreId(nextUser.storeId);
+        if (nextUser.paymentCompanyId && portal === 'payment-company') {
+          setDemoCompanyId(nextUser.paymentCompanyId);
+        }
+        if (nextUser.bankId && portal === 'bank') setDemoBankId(nextUser.bankId);
+        if (portal === 'payment-company') {
+          if (overrides?.paymentCompanyRole) {
+            setPcSubRole(overrides.paymentCompanyRole);
+          } else if (nextUser.paymentCompanyRole === 'manager' || nextUser.paymentCompanyRole === 'officer') {
+            setPcSubRole(nextUser.paymentCompanyRole);
+          }
+          if (targetOfficerObj) {
+            setDemoOfficerId(targetOfficerObj.id);
+          }
+        }
+        setCurrentUser(nextUser);
+        setSelectedStoreCase(null);
+        setSelectedManagerCase(null);
+        setSelectedOfficerCase(null);
+        setSelectedBankCase(null);
+        navigate(PORTAL_CONFIG[portal].dashboardRoute, false);
+        return true;
+      } catch {
+        const msg = 'Unable to reach server to open demo portal.';
+        setDemoError(msg);
+        setPcError(msg);
+        return false;
+      } finally {
+        setDemoEnteringPortal(null);
+        setDemoEnteringRole(null);
+        setDemoSwitchingEntity(false);
+      }
+    },
+    [demoStoreId, demoCompanyId, demoBankId, pcSubRole, demoOfficerId, navigate]
+  );
+
+  const handleResetDemo = useCallback(async () => {
+    setDemoResetting(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; data?: RefundRecord[] }>('/api/demo/reset', {
+        method: 'POST',
+      });
+      if (res.ok && res.data.ok && Array.isArray(res.data.data)) {
+        clearRefundCache();
+        setPortalRecordsCache((prev) => {
+          const next: Record<string, RefundRecord[]> = {};
+          for (const [key, value] of Object.entries(prev)) {
+            if (!key.startsWith('demo:')) next[key] = value;
+          }
+          return next;
+        });
+        setRecords(res.data.data);
+        setSelectedStoreCase(null);
+        setSelectedManagerCase(null);
+        setSelectedOfficerCase(null);
+        setSelectedBankCase(null);
+      }
+    } finally {
+      setDemoResetting(false);
+    }
+  }, []);
+
   const handleSwitchPortal = useCallback(() => {
     setDevError(null);
+    setDemoError(null);
     setPcError(null);
     setStoreMobileOpen(false);
     setManagerMobileOpen(false);
     setOfficerMobileOpen(false);
     setBankMobileOpen(false);
-    navigate('/');
-  }, [navigate]);
+    if (currentUser?.isDemo) {
+      navigate('/demo');
+    } else if (devPreviewEnabled) {
+      navigate('/dev');
+    } else {
+      navigate('/');
+    }
+  }, [currentUser?.isDemo, devPreviewEnabled, navigate]);
 
   const route = useMemo(() => parsePathname(pathname), [pathname]);
 
-  // Redirect unauthenticated users away from protected portals to the respective login page (non-preview mode only)
+  // Redirect unauthenticated users away from protected portals to the respective login page
   useEffect(() => {
-    if (!authChecked || devPreviewEnabled) return;
-    if (!currentUser && route.kind === 'portal') {
+    if (!authChecked) return;
+    if (route.kind === 'portal' && !currentUser && !devPreviewEnabled) {
       navigate(PORTAL_CONFIG[route.portal].loginRoute, true);
     }
   }, [authChecked, devPreviewEnabled, currentUser, route, navigate]);
 
-  // Redirect authenticated users visiting "/" or their login/registration pages straight into their dashboard (non-preview mode only)
+  // Redirect authenticated REAL users visiting "/" or their login/registration pages straight into their dashboard
   useEffect(() => {
-    if (!authChecked || !currentUser || devPreviewEnabled) return;
+    if (!authChecked || !currentUser || currentUser.isDemo || devPreviewEnabled) return;
     if (
       route.kind === 'landing' ||
       route.kind === 'login' ||
@@ -405,12 +576,22 @@ export default function App() {
   // In Developer Preview mode, auto-enter when visiting /portal/:portal directly without matching session
   useEffect(() => {
     if (!authChecked || !devPreviewEnabled || route.kind !== 'portal') return;
-    if (devEnteringPortal) return;
+    if (devEnteringPortal || demoEnteringPortal) return;
+    if (currentUser?.isDemo) return;
     if (route.portal === 'payment-company' && !pcSubRole) return;
     if (!currentUser || currentUser.portal !== route.portal) {
       void enterDevPreview(route.portal);
     }
-  }, [authChecked, devPreviewEnabled, route, currentUser, devEnteringPortal, pcSubRole, enterDevPreview]);
+  }, [
+    authChecked,
+    devPreviewEnabled,
+    route,
+    currentUser,
+    devEnteringPortal,
+    demoEnteringPortal,
+    pcSubRole,
+    enterDevPreview,
+  ]);
 
   const handleAuthenticated = useCallback(
     (user: AuthUser) => {
@@ -436,6 +617,7 @@ export default function App() {
     await apiRequest('/api/auth/logout', { method: 'POST' });
     setCurrentUser(null);
     clearRefundCache();
+    setPortalRecordsCache({});
     setRecords([]);
     setSelectedStoreCase(null);
     setSelectedManagerCase(null);
@@ -678,10 +860,11 @@ export default function App() {
     [syncUpdatedRecord]
   );
 
-  const activeOfficer = useMemo(
-    () => SUPPORT_OFFICERS.find((o) => o.id === activeOfficerId) ?? SUPPORT_OFFICERS[0],
-    [activeOfficerId]
-  );
+  const isDemoMode = Boolean(currentUser?.isDemo);
+  const activeOfficer = useMemo(() => {
+    const id = isDemoMode ? demoOfficerId : activeOfficerId;
+    return SUPPORT_OFFICERS.find((o) => o.id === id) ?? SUPPORT_OFFICERS[0];
+  }, [isDemoMode, demoOfficerId, activeOfficerId]);
 
   if (!authChecked) {
     return (
@@ -691,112 +874,178 @@ export default function App() {
     );
   }
 
-  // Developer Preview routes: always allow Store Registration & Portal Selector without logout
-  if (devPreviewEnabled) {
-    if (route.kind === 'register_store') {
-      return (
-        <StoreRegistrationPage
-          devPreviewEnabled
-          onNavigate={(p) => navigate(p)}
-          onBackToStorePortal={() => {
-            if (currentUser?.portal === 'store') {
-              navigate('/portal/store');
-            } else {
-              void enterDevPreview('store');
-            }
-          }}
-        />
-      );
-    }
-    if (
-      route.kind === 'landing' ||
-      route.kind === 'login' ||
-      route.kind === 'forgot'
-    ) {
-      return (
-        <DeveloperPortalSelector
-          options={devOptions}
-          selectedStoreId={devStoreId}
-          selectedPaymentCompanyId={devCompanyId}
-          selectedBankId={devBankId}
-          enteringPortal={devEnteringPortal}
-          errorMessage={devError}
-          onChangeStoreId={setDevStoreId}
-          onChangePaymentCompanyId={setDevCompanyId}
-          onChangeBankId={setDevBankId}
-          onOpenPortal={(portal) => {
-            if (portal === 'payment-company') {
-              setPcSubRole(null);
-              setPcError(null);
-              navigate(PORTAL_CONFIG['payment-company'].dashboardRoute, false);
-              return;
-            }
-            void enterDevPreview(portal);
-          }}
-        />
-      );
-    }
-    if (route.kind === 'portal' && route.portal === 'payment-company' && !pcSubRole) {
-      return (
-        <PaymentCompanyPortalSelector
-          options={devOptions}
-          selectedPaymentCompanyId={devCompanyId}
-          selectedOfficerId={activeOfficerId}
-          enteringRole={pcEnteringRole}
-          errorMessage={pcError}
-          onChangePaymentCompanyId={setDevCompanyId}
-          onChangeOfficerId={setActiveOfficerId}
-          onSelectRole={(role) => {
-            void enterDevPreview('payment-company', {
-              paymentCompanyId: devCompanyId || undefined,
-              paymentCompanyRole: role,
-              officerId: role === 'officer' ? activeOfficerId : undefined,
-            });
-          }}
-          onBackToMainSelector={handleSwitchPortal}
-        />
-      );
-    }
-    if (!currentUser || (route.kind === 'portal' && currentUser.portal !== route.portal)) {
-      return (
-        <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
-          Opening Developer Preview portal...
-        </div>
-      );
-    }
-  }
-
-  // Public gateway & login/forgot routes (standard authenticated mode)
-  if (!currentUser) {
-    if (route.kind === 'login') {
-      return (
-        <PortalLoginPage
-          portal={route.portal}
-          onAuthenticated={handleAuthenticated}
-          onNavigate={(p) => navigate(p)}
-        />
-      );
-    }
-    if (route.kind === 'forgot') {
-      return (
-        <ForgotPasswordPage
-          portal={route.portal}
-          onNavigate={(p) => navigate(p)}
-        />
-      );
-    }
-    if (route.kind === 'register_store') {
-      return <StoreRegistrationPage onNavigate={(p) => navigate(p)} />;
-    }
+  // Interactive Demo Mode selector routes (available in BOTH dev & production)
+  if (route.kind === 'demo') {
     return (
-      <PortalLandingPage
-        onSelectPortal={(portal) => navigate(PORTAL_CONFIG[portal].loginRoute)}
+      <DemoPortalSelector
+        options={demoOptions}
+        selectedStoreId={demoStoreId}
+        selectedPaymentCompanyId={demoCompanyId}
+        selectedBankId={demoBankId}
+        enteringPortal={demoEnteringPortal}
+        errorMessage={demoError}
+        onChangeStoreId={setDemoStoreId}
+        onChangePaymentCompanyId={setDemoCompanyId}
+        onChangeBankId={setDemoBankId}
+        onSelectPortal={(portal) => {
+          if (portal === 'payment-company') {
+            setPcError(null);
+            navigate('/demo/payment-company', false);
+            return;
+          }
+          void enterDemoPortal(portal);
+        }}
+        onBackToLanding={() => navigate('/')}
       />
     );
   }
 
+  if (route.kind === 'demo_pc_selector') {
+    return (
+      <PaymentCompanyPortalSelector
+        isDemoMode
+        options={demoOptions}
+        selectedPaymentCompanyId={demoCompanyId}
+        selectedOfficerId={demoOfficerId}
+        enteringRole={demoEnteringRole}
+        errorMessage={pcError}
+        onChangePaymentCompanyId={setDemoCompanyId}
+        onChangeOfficerId={setDemoOfficerId}
+        onSelectRole={(role) => {
+          void enterDemoPortal('payment-company', {
+            paymentCompanyId: demoCompanyId || undefined,
+            paymentCompanyRole: role,
+            officerId: role === 'officer' ? demoOfficerId : undefined,
+          });
+        }}
+        onBackToMainSelector={() => navigate('/demo')}
+      />
+    );
+  }
+
+  // Developer Preview selector & store registration route (preserved when DEV_PREVIEW_MODE is active)
+  if (devPreviewEnabled && route.kind === 'dev') {
+    return (
+      <DeveloperPortalSelector
+        options={devOptions}
+        selectedStoreId={devStoreId}
+        selectedPaymentCompanyId={devCompanyId}
+        selectedBankId={devBankId}
+        enteringPortal={devEnteringPortal}
+        errorMessage={devError}
+        onChangeStoreId={setDevStoreId}
+        onChangePaymentCompanyId={setDevCompanyId}
+        onChangeBankId={setDevBankId}
+        onOpenPortal={(portal) => {
+          if (portal === 'payment-company') {
+            setPcSubRole(null);
+            setPcError(null);
+            navigate(PORTAL_CONFIG['payment-company'].dashboardRoute, false);
+            return;
+          }
+          void enterDevPreview(portal);
+        }}
+      />
+    );
+  }
+
+  // Landing gateway (shows all 3 login cards + prominent Explore Demo CTA in dev AND prod)
+  if (route.kind === 'landing') {
+    return (
+      <PortalLandingPage
+        onSelectPortal={(portal) => navigate(PORTAL_CONFIG[portal].loginRoute)}
+        onExploreDemo={() => {
+          setDemoError(null);
+          navigate('/demo');
+        }}
+        devPreviewEnabled={devPreviewEnabled}
+        onOpenDevPreview={() => navigate('/dev')}
+      />
+    );
+  }
+
+  // Standard auth routes (login, forgot password, store registration)
+  if (route.kind === 'register_store') {
+    return (
+      <StoreRegistrationPage
+        devPreviewEnabled={devPreviewEnabled && !isDemoMode}
+        onNavigate={(p) => navigate(p)}
+        onBackToStorePortal={() => {
+          if (currentUser?.portal === 'store') {
+            navigate('/portal/store');
+          } else if (devPreviewEnabled) {
+            void enterDevPreview('store');
+          } else {
+            navigate('/login/store');
+          }
+        }}
+      />
+    );
+  }
+
+  if (route.kind === 'login') {
+    return (
+      <PortalLoginPage
+        portal={route.portal}
+        onAuthenticated={handleAuthenticated}
+        onNavigate={(p) => navigate(p)}
+      />
+    );
+  }
+
+  if (route.kind === 'forgot') {
+    return (
+      <ForgotPasswordPage
+        portal={route.portal}
+        onNavigate={(p) => navigate(p)}
+      />
+    );
+  }
+
+  // Developer Preview payment-company sub-role selector when entering /portal/payment-company via /dev
+  if (
+    devPreviewEnabled &&
+    !isDemoMode &&
+    route.kind === 'portal' &&
+    route.portal === 'payment-company' &&
+    !pcSubRole
+  ) {
+    return (
+      <PaymentCompanyPortalSelector
+        options={devOptions}
+        selectedPaymentCompanyId={devCompanyId}
+        selectedOfficerId={activeOfficerId}
+        enteringRole={pcEnteringRole}
+        errorMessage={pcError}
+        onChangePaymentCompanyId={setDevCompanyId}
+        onChangeOfficerId={setActiveOfficerId}
+        onSelectRole={(role) => {
+          void enterDevPreview('payment-company', {
+            paymentCompanyId: devCompanyId || undefined,
+            paymentCompanyRole: role,
+            officerId: role === 'officer' ? activeOfficerId : undefined,
+          });
+        }}
+        onBackToMainSelector={handleSwitchPortal}
+      />
+    );
+  }
+
+  // Guard while waiting for Developer Preview auto-enter or unauthenticated redirect
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        {devPreviewEnabled ? 'Opening Developer Preview portal...' : 'Redirecting to sign in...'}
+      </div>
+    );
+  }
+
   // Strict cross-portal URL guard: block unauthorized portal views immediately
-  if (!devPreviewEnabled && route.kind === 'portal' && route.portal !== currentUser.portal) {
+  if (
+    !devPreviewEnabled &&
+    route.kind === 'portal' &&
+    route.portal !== currentUser.portal
+  ) {
     return (
       <AccessDeniedView
         attemptedPortal={route.portal}
@@ -804,6 +1053,14 @@ export default function App() {
         onReturnToOwnPortal={() => navigate(PORTAL_CONFIG[currentUser.portal].dashboardRoute, true)}
         onLogout={handleLogout}
       />
+    );
+  }
+
+  if (devPreviewEnabled && !isDemoMode && route.kind === 'portal' && currentUser.portal !== route.portal) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        Opening Developer Preview portal...
+      </div>
     );
   }
 
@@ -841,26 +1098,46 @@ export default function App() {
           }}
           onLogout={handleLogout}
           onCloseMobile={() => setStoreMobileOpen(false)}
-          devPreviewEnabled={devPreviewEnabled}
+          devPreviewEnabled={devPreviewEnabled && !isDemoMode}
           onSwitchPortal={handleSwitchPortal}
-          onOpenStoreRegistration={() => {
-            setStoreMobileOpen(false);
-            navigate('/register/store');
-          }}
+          onOpenStoreRegistration={
+            isDemoMode
+              ? undefined
+              : () => {
+                  setStoreMobileOpen(false);
+                  navigate('/register/store');
+                }
+          }
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {devPreviewEnabled && (
-            <DevPreviewBar
+          {isDemoMode ? (
+            <DemoModeBar
               portal="store"
-              options={devOptions}
+              options={demoOptions}
               activeStoreId={activeStore.storeId}
-              switching={devSwitchingEntity}
+              switching={demoSwitchingEntity}
+              resetting={demoResetting}
               onSwitchEntity={(next) => {
-                void enterDevPreview('store', next);
+                void enterDemoPortal('store', next);
               }}
               onSwitchPortal={handleSwitchPortal}
+              onResetDemo={handleResetDemo}
+              onExitDemo={handleLogout}
             />
+          ) : (
+            devPreviewEnabled && (
+              <DevPreviewBar
+                portal="store"
+                options={devOptions}
+                activeStoreId={activeStore.storeId}
+                switching={devSwitchingEntity}
+                onSwitchEntity={(next) => {
+                  void enterDevPreview('store', next);
+                }}
+                onSwitchPortal={handleSwitchPortal}
+              />
+            )
           )}
           <TopHeader
             activeNav={storeNav}
@@ -938,24 +1215,47 @@ export default function App() {
       pcSubRole ?? currentUser.paymentCompanyRole ?? 'manager';
 
     const switchPcSubRole = (nextRole: PaymentCompanySubRole, nextOfficerId?: string) => {
-      const targetOfficerId = nextOfficerId ?? activeOfficerId;
-      if (nextOfficerId) setActiveOfficerId(nextOfficerId);
+      const targetOfficerId = nextOfficerId ?? (isDemoMode ? demoOfficerId : activeOfficerId);
+      if (nextOfficerId) {
+        if (isDemoMode) {
+          setDemoOfficerId(nextOfficerId);
+        } else {
+          setActiveOfficerId(nextOfficerId);
+        }
+      }
       setSelectedManagerCase(null);
       setSelectedOfficerCase(null);
-      void enterDevPreview('payment-company', {
-        paymentCompanyId: currentUser.paymentCompanyId ?? (devCompanyId || undefined),
-        paymentCompanyRole: nextRole,
-        officerId: nextRole === 'officer' ? targetOfficerId : undefined,
-      });
+      if (isDemoMode) {
+        void enterDemoPortal('payment-company', {
+          paymentCompanyId: currentUser.paymentCompanyId ?? (demoCompanyId || undefined),
+          paymentCompanyRole: nextRole,
+          officerId: nextRole === 'officer' ? targetOfficerId : undefined,
+        });
+      } else {
+        void enterDevPreview('payment-company', {
+          paymentCompanyId: currentUser.paymentCompanyId ?? (devCompanyId || undefined),
+          paymentCompanyRole: nextRole,
+          officerId: nextRole === 'officer' ? targetOfficerId : undefined,
+        });
+      }
     };
 
     const switchPcCompany = (companyId: string) => {
-      setDevCompanyId(companyId);
-      void enterDevPreview('payment-company', {
-        paymentCompanyId: companyId,
-        paymentCompanyRole: resolvedSubRole,
-        officerId: resolvedSubRole === 'officer' ? activeOfficerId : undefined,
-      });
+      if (isDemoMode) {
+        setDemoCompanyId(companyId);
+        void enterDemoPortal('payment-company', {
+          paymentCompanyId: companyId,
+          paymentCompanyRole: resolvedSubRole,
+          officerId: resolvedSubRole === 'officer' ? demoOfficerId : undefined,
+        });
+      } else {
+        setDevCompanyId(companyId);
+        void enterDevPreview('payment-company', {
+          paymentCompanyId: companyId,
+          paymentCompanyRole: resolvedSubRole,
+          officerId: resolvedSubRole === 'officer' ? activeOfficerId : undefined,
+        });
+      }
     };
 
     if (resolvedSubRole === 'officer') {
@@ -1001,21 +1301,44 @@ export default function App() {
             onCloseMobile={() => setOfficerMobileOpen(false)}
             onSwitchToManager={() => switchPcSubRole('manager')}
             onSwitchPortal={handleSwitchPortal}
+            isDemoMode={isDemoMode}
           />
 
           <div className="flex-1 min-w-0 flex flex-col">
-            {devPreviewEnabled && (
-              <PaymentCompanyDevBar
-                activeSubRole="officer"
-                activeOfficerId={activeOfficerId}
+            {isDemoMode ? (
+              <DemoModeBar
+                portal="payment-company"
+                options={demoOptions}
                 activePaymentCompanyId={currentUser.paymentCompanyId}
-                options={devOptions}
-                switching={devSwitchingEntity}
-                onSwitchSubRole={switchPcSubRole}
-                onSwitchCompany={switchPcCompany}
-                onOpenRoleSelector={() => setPcSubRole(null)}
-                onSwitchMainPortal={handleSwitchPortal}
+                activeSubRole="officer"
+                activeOfficerId={demoOfficerId}
+                switching={demoSwitchingEntity}
+                resetting={demoResetting}
+                onSwitchEntity={(next) => {
+                  if (next.paymentCompanyRole) {
+                    switchPcSubRole(next.paymentCompanyRole, next.officerId);
+                  } else if (next.paymentCompanyId) {
+                    switchPcCompany(next.paymentCompanyId);
+                  }
+                }}
+                onSwitchPortal={handleSwitchPortal}
+                onResetDemo={handleResetDemo}
+                onExitDemo={handleLogout}
               />
+            ) : (
+              devPreviewEnabled && (
+                <PaymentCompanyDevBar
+                  activeSubRole="officer"
+                  activeOfficerId={activeOfficerId}
+                  activePaymentCompanyId={currentUser.paymentCompanyId}
+                  options={devOptions}
+                  switching={devSwitchingEntity}
+                  onSwitchSubRole={switchPcSubRole}
+                  onSwitchCompany={switchPcCompany}
+                  onOpenRoleSelector={() => setPcSubRole(null)}
+                  onSwitchMainPortal={handleSwitchPortal}
+                />
+              )
             )}
             <OfficerHeader
               activeNav={officerNav}
@@ -1176,23 +1499,46 @@ export default function App() {
             }
           }}
           onCloseMobile={() => setManagerMobileOpen(false)}
-          onSwitchToOfficer={() => switchPcSubRole('officer', activeOfficerId)}
+          onSwitchToOfficer={() => switchPcSubRole('officer', isDemoMode ? demoOfficerId : activeOfficerId)}
           onSwitchPortal={handleSwitchPortal}
+          isDemoMode={isDemoMode}
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {devPreviewEnabled && (
-            <PaymentCompanyDevBar
-              activeSubRole="manager"
-              activeOfficerId={activeOfficerId}
+          {isDemoMode ? (
+            <DemoModeBar
+              portal="payment-company"
+              options={demoOptions}
               activePaymentCompanyId={currentUser.paymentCompanyId}
-              options={devOptions}
-              switching={devSwitchingEntity}
-              onSwitchSubRole={switchPcSubRole}
-              onSwitchCompany={switchPcCompany}
-              onOpenRoleSelector={() => setPcSubRole(null)}
-              onSwitchMainPortal={handleSwitchPortal}
+              activeSubRole="manager"
+              activeOfficerId={demoOfficerId}
+              switching={demoSwitchingEntity}
+              resetting={demoResetting}
+              onSwitchEntity={(next) => {
+                if (next.paymentCompanyRole) {
+                  switchPcSubRole(next.paymentCompanyRole, next.officerId);
+                } else if (next.paymentCompanyId) {
+                  switchPcCompany(next.paymentCompanyId);
+                }
+              }}
+              onSwitchPortal={handleSwitchPortal}
+              onResetDemo={handleResetDemo}
+              onExitDemo={handleLogout}
             />
+          ) : (
+            devPreviewEnabled && (
+              <PaymentCompanyDevBar
+                activeSubRole="manager"
+                activeOfficerId={activeOfficerId}
+                activePaymentCompanyId={currentUser.paymentCompanyId}
+                options={devOptions}
+                switching={devSwitchingEntity}
+                onSwitchSubRole={switchPcSubRole}
+                onSwitchCompany={switchPcCompany}
+                onOpenRoleSelector={() => setPcSubRole(null)}
+                onSwitchMainPortal={handleSwitchPortal}
+              />
+            )
           )}
           <ManagerHeader
             activeNav={managerNav}
@@ -1306,28 +1652,44 @@ export default function App() {
         }}
         onLogout={handleLogout}
         onCloseMobile={() => setBankMobileOpen(false)}
-        devPreviewEnabled={devPreviewEnabled}
+        devPreviewEnabled={devPreviewEnabled && !isDemoMode}
         onSwitchPortal={handleSwitchPortal}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {devPreviewEnabled && (
-          <DevPreviewBar
+        {isDemoMode ? (
+          <DemoModeBar
             portal="bank"
-            options={devOptions}
+            options={demoOptions}
             activeBankId={currentUser.bankId}
-            switching={devSwitchingEntity}
+            switching={demoSwitchingEntity}
+            resetting={demoResetting}
             onSwitchEntity={(next) => {
-              void enterDevPreview('bank', next);
+              void enterDemoPortal('bank', next);
             }}
             onSwitchPortal={handleSwitchPortal}
+            onResetDemo={handleResetDemo}
+            onExitDemo={handleLogout}
           />
+        ) : (
+          devPreviewEnabled && (
+            <DevPreviewBar
+              portal="bank"
+              options={devOptions}
+              activeBankId={currentUser.bankId}
+              switching={devSwitchingEntity}
+              onSwitchEntity={(next) => {
+                void enterDevPreview('bank', next);
+              }}
+              onSwitchPortal={handleSwitchPortal}
+            />
+          )
         )}
         <BankHeader
           activeNav={bankNav}
           onOpenMobileMenu={() => setBankMobileOpen(true)}
           onLogout={handleLogout}
-          devPreviewEnabled={devPreviewEnabled}
+          devPreviewEnabled={devPreviewEnabled && !isDemoMode}
           onSwitchPortal={handleSwitchPortal}
         />
 

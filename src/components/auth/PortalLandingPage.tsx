@@ -1,8 +1,11 @@
-import { ArrowRight, Building2, Lock, ShieldCheck, Store } from 'lucide-react';
+import { ArrowRight, Building2, FlaskConical, Lock, ShieldCheck, Store } from 'lucide-react';
 import { PORTAL_CONFIG, type PortalSlug } from '../../types/auth';
 
 interface PortalLandingPageProps {
   onSelectPortal: (portal: PortalSlug) => void;
+  onExploreDemo: () => void;
+  devPreviewEnabled?: boolean;
+  onOpenDevPreview?: () => void;
 }
 
 const PORTAL_ORDER: PortalSlug[] = ['store', 'payment-company', 'bank'];
@@ -28,7 +31,12 @@ const PORTAL_TOP_BAR: Record<PortalSlug, string> = {
   bank: 'from-teal-500 to-cyan-600',
 };
 
-export function PortalLandingPage({ onSelectPortal }: PortalLandingPageProps) {
+export function PortalLandingPage({
+  onSelectPortal,
+  onExploreDemo,
+  devPreviewEnabled,
+  onOpenDevPreview,
+}: PortalLandingPageProps) {
   return (
     <div className="min-h-screen flex flex-col text-slate-900">
       <header className="bg-white/90 border-b border-slate-200/80 px-6 sm:px-10 h-[72px] flex items-center justify-between">
@@ -53,10 +61,20 @@ export function PortalLandingPage({ onSelectPortal }: PortalLandingPageProps) {
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200/80 px-3 py-1.5 rounded-lg">
-          <Lock className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
-          <span>Role-Isolated Portals</span>
-        </span>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onExploreDemo}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300/90 px-3 py-1.5 rounded-lg transition-colors"
+          >
+            <FlaskConical className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+            <span>Explore Demo</span>
+          </button>
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200/80 px-3 py-1.5 rounded-lg">
+            <Lock className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+            <span>Role-Isolated Portals</span>
+          </span>
+        </div>
       </header>
 
       <main className="flex-1 w-full max-w-[1160px] mx-auto px-5 sm:px-8 py-12 sm:py-16 flex flex-col justify-center">
@@ -129,12 +147,47 @@ export function PortalLandingPage({ onSelectPortal }: PortalLandingPageProps) {
           })}
         </div>
 
-        <div className="mt-10 rounded-xl bg-white border border-slate-200/80 px-5 py-3.5 text-center max-w-3xl mx-auto">
+        <div className="mt-8 fintech-card rounded-2xl border-amber-200/90 bg-gradient-to-r from-amber-50/90 via-white to-indigo-50/70 px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              <FlaskConical className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+              <span>Interactive Demo Mode</span>
+            </div>
+            <p className="text-sm font-semibold text-slate-900">
+              Want to try PaySorter without logging in?
+            </p>
+            <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+              Explore the Store, Payment Company, and Bank portals end-to-end with shared sandbox records,
+              document uploads, approvals, and status tracking — completely isolated from real data.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExploreDemo}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors whitespace-nowrap shrink-0"
+          >
+            <FlaskConical className="w-4 h-4" aria-hidden="true" />
+            <span>Explore Demo</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-6 rounded-xl bg-white border border-slate-200/80 px-5 py-3.5 text-center max-w-3xl mx-auto space-y-1.5">
           <p className="text-xs text-slate-500 leading-relaxed">
             <strong className="font-semibold text-slate-700">Test Authentication Environment:</strong>{' '}
             Prototype portal sign-in uses server-verified hashed passwords and HttpOnly session cookies.
             Real banking settlement and external email OTP delivery are not connected in this environment.
           </p>
+          {devPreviewEnabled && onOpenDevPreview && (
+            <button
+              type="button"
+              onClick={onOpenDevPreview}
+              className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
+            >
+              Open Developer Preview
+            </button>
+          )}
         </div>
       </main>
     </div>

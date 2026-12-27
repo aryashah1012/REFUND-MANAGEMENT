@@ -1,0 +1,937 @@
+[
+  {
+    "caseId": "PB-2026-1042",
+    "transactionId": "TXN-98421034",
+    "orderReference": "ORD-551908",
+    "purchaseDate": "2026-12-18",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Ananya Sharma",
+    "refundAmount": 4850,
+    "currency": "INR",
+    "paymentRail": "tokenized_card_rail",
+    "reasonCategory": "item_returned",
+    "reasonSummary": "Customer returned unopened electronics accessory within 14-day window.",
+    "submissionDate": "2026-12-26T09:15:00Z",
+    "lastUpdated": "2026-12-26T09:15:00Z",
+    "status": "pending_review",
+    "assignedSupportOfficer": "Kavya Menon",
+    "supportingDocuments": [
+      {
+        "id": "doc-1042-inv",
+        "fileName": "invoice_ORD-551908.pdf",
+        "mimeType": "application/pdf",
+        "fileSizeBytes": 248320,
+        "uploadedAt": "2026-12-26T09:15:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Ananya Sharma",
+        "storageReference": "test-vault/STR-MUM-01/PB-2026-1042/invoice_ORD-551908.pdf",
+        "category": "original_purchase_invoice",
+        "verifiedBySupport": false
+      },
+      {
+        "id": "doc-1042-ret",
+        "fileName": "return_receipt_1042.jpg",
+        "mimeType": "image/jpeg",
+        "fileSizeBytes": 512400,
+        "uploadedAt": "2026-12-26T09:15:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Ananya Sharma",
+        "storageReference": "test-vault/STR-MUM-01/PB-2026-1042/return_receipt_1042.jpg",
+        "category": "return_receipt",
+        "verifiedBySupport": false
+      }
+    ],
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "forwardedDocumentIds": [],
+      "bankReviewStatus": "not_forwarded"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": false,
+      "initiationStatus": "awaiting_initiation"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "awaiting_initiation"
+    },
+    "timeline": [
+      {
+        "id": "evt-1042-1",
+        "timestamp": "2026-12-26T09:15:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Ananya Sharma (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Refund case registered at Bandra West Flagship (#01) with 2 supporting documents.",
+        "reference": "PB-2026-1042"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-AXIS-01",
+    "assignedOfficerId": "SUP-01"
+  },
+  {
+    "caseId": "PB-2026-1041",
+    "transactionId": "TXN-98419822",
+    "orderReference": "ORD-551844",
+    "purchaseDate": "2026-12-20",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Vikram Joshi",
+    "refundAmount": 14999,
+    "currency": "INR",
+    "paymentRail": "bank_transfer",
+    "reasonCategory": "damaged_goods",
+    "reasonSummary": "Display box arrived cracked during courier handoff; item inspected at counter.",
+    "submissionDate": "2026-12-25T16:40:00Z",
+    "lastUpdated": "2026-12-26T08:05:00Z",
+    "status": "pending_info",
+    "assignedSupportOfficer": "Meghna Rao",
+    "requestedInfoFrom": "support_agent",
+    "requestedInformation": "Please attach the store damage inspection reference number and confirm whether the original serial tag was intact.",
+    "supportingDocuments": [
+      {
+        "id": "doc-1041-dmg",
+        "fileName": "damaged_box_photo_01.png",
+        "mimeType": "image/png",
+        "fileSizeBytes": 894120,
+        "uploadedAt": "2026-12-25T16:40:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Vikram Joshi",
+        "storageReference": "test-vault/STR-MUM-01/PB-2026-1041/damaged_box_photo_01.png",
+        "category": "product_damage_evidence",
+        "verifiedBySupport": true,
+        "verifiedByName": "Meghna Rao",
+        "verifiedAt": "2026-12-26T07:55:00Z"
+      }
+    ],
+    "internalNotes": [
+      {
+        "id": "note-1041-1",
+        "createdAt": "2026-12-26T08:00:00Z",
+        "authorName": "Meghna Rao",
+        "content": "Photo shows crushed corner clearly; need serial tag confirmation before forwarding to Bank Ops."
+      }
+    ],
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "forwardedDocumentIds": [],
+      "bankReviewStatus": "not_forwarded"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": false,
+      "initiationStatus": "awaiting_initiation"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "awaiting_initiation"
+    },
+    "timeline": [
+      {
+        "id": "evt-1041-1",
+        "timestamp": "2026-12-25T16:40:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Vikram Joshi (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Refund case registered with counter return log and damage photo.",
+        "reference": "PB-2026-1041"
+      },
+      {
+        "id": "evt-1041-2",
+        "timestamp": "2026-12-26T08:05:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "PaySorter Support · Meghna Rao",
+        "action": "Information Requested",
+        "summary": "Requested damage inspection reference number from store team.",
+        "reference": "REQ-INFO-1041"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-HDFC-02",
+    "assignedOfficerId": "SUP-03"
+  },
+  {
+    "caseId": "PB-2026-1040",
+    "transactionId": "TXN-98415209",
+    "orderReference": "ORD-551712",
+    "purchaseDate": "2026-12-24",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Ananya Sharma",
+    "refundAmount": 2450.5,
+    "currency": "INR",
+    "paymentRail": "instant_pay",
+    "reasonCategory": "duplicate_charge",
+    "reasonSummary": "POS terminal timed out once and generated two settlement entries for the same basket.",
+    "submissionDate": "2026-12-25T11:20:00Z",
+    "lastUpdated": "2026-12-26T06:45:00Z",
+    "status": "processing",
+    "assignedSupportOfficer": "Arjun Kulkarni",
+    "supportingDocuments": [
+      {
+        "id": "doc-1040-pay",
+        "fileName": "pos_payment_receipt_dup.pdf",
+        "mimeType": "application/pdf",
+        "fileSizeBytes": 194560,
+        "uploadedAt": "2026-12-25T11:20:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Ananya Sharma",
+        "storageReference": "test-vault/STR-MUM-01/PB-2026-1040/pos_payment_receipt_dup.pdf",
+        "category": "payment_receipt",
+        "verifiedBySupport": true,
+        "verifiedByName": "Arjun Kulkarni",
+        "verifiedAt": "2026-12-25T14:20:00Z",
+        "forwardedToBank": true,
+        "forwardedToBankAt": "2026-12-25T14:45:00Z",
+        "forwardedToBankBy": "Arjun Kulkarni"
+      }
+    ],
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-25T14:45:00Z",
+      "bankSubmissionReference": "TEST-SUB-1040",
+      "forwardedDocumentIds": [
+        "doc-1040-pay"
+      ],
+      "forwardedByName": "Arjun Kulkarni",
+      "bankAcknowledgementTimestamp": "2026-12-25T15:10:00Z",
+      "bankReviewStatus": "approved",
+      "decisionStatus": "approved",
+      "approvalTimestamp": "2026-12-25T17:40:00Z",
+      "bankResponseCode": "TEST-APR-000"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": true,
+      "initiationTimestamp": "2026-12-25T18:10:00Z",
+      "initiatingInstitution": "Illustrative Clearing Bank (Test)",
+      "authorizedOperator": "Bank Ops Clearing Desk (Test)",
+      "refundTransactionReference": "TEST-INIT-884019",
+      "refundAmount": 2450.5,
+      "initiationStatus": "initiated"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "awaiting_credit_confirmation",
+      "refundReferenceNumber": "TEST-INIT-884019",
+      "delayOrFailureNote": "Awaiting authoritative payment-provider credit confirmation (T+1 clearing cycle)."
+    },
+    "timeline": [
+      {
+        "id": "evt-1040-1",
+        "timestamp": "2026-12-25T11:20:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Ananya Sharma (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Refund case registered citing duplicate POS capture.",
+        "reference": "PB-2026-1040"
+      },
+      {
+        "id": "evt-1040-2",
+        "timestamp": "2026-12-25T14:45:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "PaySorter Support · Arjun Kulkarni",
+        "action": "Forwarded to Bank Operations",
+        "summary": "Verified duplicate receipt and forwarded 1 document to Bank Operations.",
+        "reference": "TEST-SUB-1040"
+      },
+      {
+        "id": "evt-1040-3",
+        "timestamp": "2026-12-25T15:10:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Illustrative Test Feed",
+        "action": "Bank Acknowledgement",
+        "summary": "Case acknowledged for clearing review (test data).",
+        "reference": "TEST-ACK-200"
+      },
+      {
+        "id": "evt-1040-4",
+        "timestamp": "2026-12-25T17:40:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Illustrative Test Feed",
+        "action": "Bank Approved",
+        "summary": "Approval logged — awaiting separate refund initiation (test data).",
+        "reference": "TEST-APR-000"
+      },
+      {
+        "id": "evt-1040-5",
+        "timestamp": "2026-12-25T18:10:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Clearing Desk (Test)",
+        "action": "Refund Initiated",
+        "summary": "Initiated ₹2,450.50 reversal via Instant Pay rail; awaiting credit confirmation.",
+        "reference": "TEST-INIT-884019"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-AXIS-01",
+    "assignedOfficerId": "SUP-02"
+  },
+  {
+    "caseId": "PB-2026-1039",
+    "transactionId": "TXN-98408911",
+    "orderReference": "ORD-551605",
+    "purchaseDate": "2026-12-22",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Meera Desai",
+    "refundAmount": 8299,
+    "currency": "INR",
+    "paymentRail": "tokenized_card_rail",
+    "reasonCategory": "order_cancelled",
+    "reasonSummary": "Click-and-collect order cancelled before warehouse dispatch.",
+    "submissionDate": "2026-12-24T14:05:00Z",
+    "lastUpdated": "2026-12-25T15:30:00Z",
+    "status": "completed",
+    "assignedSupportOfficer": "Kavya Menon",
+    "settlementReference": "TEST-STL-772190",
+    "supportingDocuments": [
+      {
+        "id": "doc-1039-inv",
+        "fileName": "cancelled_order_invoice_551605.pdf",
+        "mimeType": "application/pdf",
+        "fileSizeBytes": 215040,
+        "uploadedAt": "2026-12-24T14:05:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Meera Desai",
+        "storageReference": "test-vault/STR-MUM-01/PB-2026-1039/cancelled_order_invoice_551605.pdf",
+        "category": "original_purchase_invoice",
+        "verifiedBySupport": true,
+        "verifiedByName": "Kavya Menon",
+        "verifiedAt": "2026-12-24T16:50:00Z",
+        "forwardedToBank": true,
+        "forwardedToBankAt": "2026-12-24T17:20:00Z",
+        "forwardedToBankBy": "Kavya Menon"
+      }
+    ],
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-24T17:20:00Z",
+      "bankSubmissionReference": "TEST-SUB-1039",
+      "forwardedDocumentIds": [
+        "doc-1039-inv"
+      ],
+      "forwardedByName": "Kavya Menon",
+      "bankAcknowledgementTimestamp": "2026-12-24T18:00:00Z",
+      "bankReviewStatus": "approved",
+      "decisionStatus": "approved",
+      "approvalTimestamp": "2026-12-25T09:15:00Z",
+      "bankResponseCode": "TEST-APR-000",
+      "decisionCommunicatedToStoreAt": "2026-12-25T09:40:00Z",
+      "decisionCommunicatedBy": "Kavya Menon"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": true,
+      "initiationTimestamp": "2026-12-25T10:30:00Z",
+      "initiatingInstitution": "Illustrative Clearing Bank (Test)",
+      "authorizedOperator": "Bank Ops Clearing Desk (Test)",
+      "refundTransactionReference": "TEST-INIT-883902",
+      "refundAmount": 8299,
+      "initiationStatus": "initiated"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "credited",
+      "creditedAmount": 8299,
+      "creditConfirmationTimestamp": "2026-12-25T15:30:00Z",
+      "refundReferenceNumber": "TEST-STL-772190",
+      "paymentProviderConfirmationRef": "TEST-PSP-CONF-99812"
+    },
+    "timeline": [
+      {
+        "id": "evt-1039-1",
+        "timestamp": "2026-12-24T14:05:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Meera Desai (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Refund case registered for cancelled pickup order.",
+        "reference": "PB-2026-1039"
+      },
+      {
+        "id": "evt-1039-2",
+        "timestamp": "2026-12-24T17:20:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "PaySorter Support · Kavya Menon",
+        "action": "Forwarded to Bank Operations",
+        "summary": "Cancellation invoice verified and forwarded to Bank Operations.",
+        "reference": "TEST-SUB-1039"
+      },
+      {
+        "id": "evt-1039-3",
+        "timestamp": "2026-12-25T09:15:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Illustrative Test Feed",
+        "action": "Bank Approved",
+        "summary": "Approved for reversal (test response code).",
+        "reference": "TEST-APR-000"
+      },
+      {
+        "id": "evt-1039-4",
+        "timestamp": "2026-12-25T10:30:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Clearing Desk (Test)",
+        "action": "Refund Initiated",
+        "summary": "Refund reversal initiated on tokenized card rail (test data).",
+        "reference": "TEST-INIT-883902"
+      },
+      {
+        "id": "evt-1039-5",
+        "timestamp": "2026-12-25T15:30:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Clearing Team (Test)",
+        "action": "Credit Confirmed",
+        "summary": "Illustrative test confirmation: ₹8,299.00 credited to original payment source.",
+        "reference": "TEST-PSP-CONF-99812"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-HDFC-02",
+    "assignedOfficerId": "SUP-01"
+  },
+  {
+    "caseId": "PB-2026-1038",
+    "transactionId": "TXN-98401475",
+    "orderReference": "ORD-551530",
+    "purchaseDate": "2026-12-23",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Vikram Joshi",
+    "refundAmount": 1899,
+    "currency": "INR",
+    "paymentRail": "merchant_credit",
+    "reasonCategory": "billing_discrepancy",
+    "reasonSummary": "Seasonal promotion discount failed to apply on receipt subtotal.",
+    "submissionDate": "2026-12-23T13:50:00Z",
+    "lastUpdated": "2026-12-24T14:30:00Z",
+    "status": "pending_info",
+    "assignedSupportOfficer": "Arjun Kulkarni",
+    "requestedInfoFrom": "bank_ops",
+    "requestedInformation": "Provide the promotion campaign code displayed on the shelf tag on 23 Dec 2026.",
+    "bankRequestedInformation": "Bank Operations requires a copy of the original itemized receipt matching ₹1,899.00 before clearing the adjustment.",
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-24T11:00:00Z",
+      "bankSubmissionReference": "TEST-SUB-1038",
+      "forwardedDocumentIds": [],
+      "forwardedByName": "Arjun Kulkarni",
+      "bankAcknowledgementTimestamp": "2026-12-24T12:10:00Z",
+      "bankReviewStatus": "additional_info_requested",
+      "decisionStatus": "pending",
+      "bankResponseCode": "TEST-INF-302",
+      "bankRequestedInformation": "Bank Operations requires a copy of the original itemized receipt matching ₹1,899.00 before clearing the adjustment."
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": false,
+      "initiationStatus": "awaiting_initiation"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "awaiting_initiation"
+    },
+    "timeline": [
+      {
+        "id": "evt-1038-1",
+        "timestamp": "2026-12-23T13:50:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Vikram Joshi (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Refund adjustment requested for promotional price difference.",
+        "reference": "PB-2026-1038"
+      },
+      {
+        "id": "evt-1038-2",
+        "timestamp": "2026-12-24T10:12:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "PaySorter Support · Review Desk",
+        "action": "Support Review",
+        "summary": "Validated receipt subtotal mismatch and requested promotion campaign code.",
+        "reference": "REQ-INFO-1038"
+      },
+      {
+        "id": "evt-1038-3",
+        "timestamp": "2026-12-24T14:30:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Verification Desk (Test)",
+        "action": "Bank Info Requested",
+        "summary": "Requested itemized receipt copy matching ₹1,899.00 before clearing (test data).",
+        "reference": "TEST-INF-302"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-ICICI-03",
+    "assignedOfficerId": "SUP-02"
+  },
+  {
+    "caseId": "PB-2026-1037",
+    "transactionId": "TXN-98395620",
+    "orderReference": "ORD-551411",
+    "purchaseDate": "2026-12-19",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Meera Desai",
+    "refundAmount": 11490,
+    "currency": "INR",
+    "paymentRail": "bank_transfer",
+    "reasonCategory": "item_returned",
+    "reasonSummary": "Returned home appliance set in original sealed packaging.",
+    "submissionDate": "2026-12-22T15:10:00Z",
+    "lastUpdated": "2026-12-24T09:40:00Z",
+    "status": "processing",
+    "assignedSupportOfficer": "Siddharth Verma",
+    "supportingDocuments": [
+      {
+        "id": "doc-1037-ret",
+        "fileName": "appliance_return_slip.pdf",
+        "mimeType": "application/pdf",
+        "fileSizeBytes": 302100,
+        "uploadedAt": "2026-12-22T15:10:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Meera Desai",
+        "storageReference": "test-vault/STR-MUM-01/PB-2026-1037/appliance_return_slip.pdf",
+        "category": "return_receipt",
+        "verifiedBySupport": true,
+        "verifiedByName": "Siddharth Verma",
+        "verifiedAt": "2026-12-23T10:20:00Z",
+        "forwardedToBank": true,
+        "forwardedToBankAt": "2026-12-23T11:05:00Z",
+        "forwardedToBankBy": "Siddharth Verma"
+      }
+    ],
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-23T11:05:00Z",
+      "bankSubmissionReference": "TEST-SUB-1037",
+      "forwardedDocumentIds": [
+        "doc-1037-ret"
+      ],
+      "forwardedByName": "Siddharth Verma",
+      "bankAcknowledgementTimestamp": "2026-12-23T13:00:00Z",
+      "bankReviewStatus": "approved",
+      "decisionStatus": "approved",
+      "approvalTimestamp": "2026-12-24T08:15:00Z",
+      "bankResponseCode": "TEST-APR-000"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": true,
+      "initiationTimestamp": "2026-12-24T09:40:00Z",
+      "initiatingInstitution": "Illustrative Clearing Bank (Test)",
+      "authorizedOperator": "Bank Ops Settlement Queue (Test)",
+      "refundTransactionReference": "TEST-INIT-883412",
+      "refundAmount": 11490,
+      "initiationStatus": "initiated"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "refund_initiated",
+      "refundReferenceNumber": "TEST-INIT-883412"
+    },
+    "timeline": [
+      {
+        "id": "evt-1037-1",
+        "timestamp": "2026-12-22T15:10:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Meera Desai (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Return verified at counter and refund request registered.",
+        "reference": "PB-2026-1037"
+      },
+      {
+        "id": "evt-1037-2",
+        "timestamp": "2026-12-23T11:05:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "PaySorter Support · Siddharth Verma",
+        "action": "Forwarded to Bank Operations",
+        "summary": "Cleared policy checks and forwarded return slip for disbursement.",
+        "reference": "TEST-SUB-1037"
+      },
+      {
+        "id": "evt-1037-3",
+        "timestamp": "2026-12-24T09:40:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Settlement Queue (Test)",
+        "action": "Refund Initiated",
+        "summary": "Transfer initiated via clearing partner; awaiting finality (test data).",
+        "reference": "TEST-INIT-883412"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-ICICI-03",
+    "assignedOfficerId": "SUP-04"
+  },
+  {
+    "caseId": "PB-2026-1036",
+    "transactionId": "TXN-98387104",
+    "orderReference": "ORD-551298",
+    "purchaseDate": "2026-12-17",
+    "storeBranchId": "STR-MUM-01",
+    "storeBranchName": "Bandra West Flagship (#01)",
+    "submittedByStaffName": "Ananya Sharma",
+    "refundAmount": 1250,
+    "currency": "INR",
+    "paymentRail": "instant_pay",
+    "reasonCategory": "item_returned",
+    "reasonSummary": "Exchange downgraded to lower-priced model; balance refund submitted.",
+    "submissionDate": "2026-12-21T10:25:00Z",
+    "lastUpdated": "2026-12-22T14:55:00Z",
+    "status": "completed",
+    "assignedSupportOfficer": "Kavya Menon",
+    "settlementReference": "TEST-STL-771804",
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-21T13:00:00Z",
+      "bankSubmissionReference": "TEST-SUB-1036",
+      "forwardedDocumentIds": [],
+      "forwardedByName": "Kavya Menon",
+      "bankAcknowledgementTimestamp": "2026-12-21T14:15:00Z",
+      "bankReviewStatus": "approved",
+      "decisionStatus": "approved",
+      "approvalTimestamp": "2026-12-22T09:20:00Z",
+      "bankResponseCode": "TEST-APR-000"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": true,
+      "initiationTimestamp": "2026-12-22T11:10:00Z",
+      "initiatingInstitution": "Illustrative Clearing Bank (Test)",
+      "authorizedOperator": "Bank Ops Clearing Desk (Test)",
+      "refundTransactionReference": "TEST-INIT-883101",
+      "refundAmount": 1250,
+      "initiationStatus": "initiated"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "credited",
+      "creditedAmount": 1250,
+      "creditConfirmationTimestamp": "2026-12-22T14:55:00Z",
+      "refundReferenceNumber": "TEST-STL-771804",
+      "paymentProviderConfirmationRef": "TEST-PSP-CONF-99402"
+    },
+    "timeline": [
+      {
+        "id": "evt-1036-1",
+        "timestamp": "2026-12-21T10:25:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Ananya Sharma (STR-MUM-01)",
+        "action": "Store Submission",
+        "summary": "Balance refund registered following in-store exchange.",
+        "reference": "PB-2026-1036"
+      },
+      {
+        "id": "evt-1036-2",
+        "timestamp": "2026-12-22T14:55:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Clearing Team (Test)",
+        "action": "Credit Confirmed",
+        "summary": "Illustrative test confirmation: ₹1,250.00 credited to original payment source.",
+        "reference": "TEST-PSP-CONF-99402"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-AXIS-01",
+    "assignedOfficerId": "SUP-01"
+  },
+  {
+    "caseId": "PB-2026-1035",
+    "transactionId": "TXN-98374980",
+    "orderReference": "ORD-551105",
+    "purchaseDate": "2026-12-16",
+    "storeBranchId": "STR-BLR-02",
+    "storeBranchName": "Indiranagar Store (#02)",
+    "submittedByStaffName": "Rohan Nair",
+    "refundAmount": 5499,
+    "currency": "INR",
+    "paymentRail": "tokenized_card_rail",
+    "reasonCategory": "damaged_goods",
+    "reasonSummary": "Defective charging dock failed power test during pickup check.",
+    "submissionDate": "2026-12-20T12:30:00Z",
+    "lastUpdated": "2026-12-21T16:15:00Z",
+    "status": "completed",
+    "assignedSupportOfficer": "Meghna Rao",
+    "settlementReference": "TEST-STL-771412",
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-20T16:00:00Z",
+      "bankSubmissionReference": "TEST-SUB-1035",
+      "forwardedDocumentIds": [],
+      "forwardedByName": "Meghna Rao",
+      "bankAcknowledgementTimestamp": "2026-12-20T17:15:00Z",
+      "bankReviewStatus": "approved",
+      "decisionStatus": "approved",
+      "approvalTimestamp": "2026-12-21T09:00:00Z",
+      "bankResponseCode": "TEST-APR-000"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": true,
+      "initiationTimestamp": "2026-12-21T12:00:00Z",
+      "initiatingInstitution": "Illustrative Clearing Bank (Test)",
+      "authorizedOperator": "Bank Ops Clearing Desk (Test)",
+      "refundTransactionReference": "TEST-INIT-882840",
+      "refundAmount": 5499,
+      "initiationStatus": "initiated"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "credited",
+      "creditedAmount": 5499,
+      "creditConfirmationTimestamp": "2026-12-21T16:15:00Z",
+      "refundReferenceNumber": "TEST-STL-771412",
+      "paymentProviderConfirmationRef": "TEST-PSP-CONF-99180"
+    },
+    "timeline": [
+      {
+        "id": "evt-1035-1",
+        "timestamp": "2026-12-20T12:30:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Rohan Nair (STR-BLR-02)",
+        "action": "Store Submission",
+        "summary": "Defective item logged and refund case submitted.",
+        "reference": "PB-2026-1035"
+      },
+      {
+        "id": "evt-1035-2",
+        "timestamp": "2026-12-21T16:15:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Clearing Team (Test)",
+        "action": "Credit Confirmed",
+        "summary": "Illustrative test confirmation: ₹5,499.00 credited to original source.",
+        "reference": "TEST-PSP-CONF-99180"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-HDFC-02",
+    "assignedOfficerId": "SUP-03"
+  },
+  {
+    "caseId": "PB-2026-1034",
+    "transactionId": "TXN-98369250",
+    "orderReference": "ORD-551022",
+    "purchaseDate": "2026-12-15",
+    "storeBranchId": "STR-BLR-02",
+    "storeBranchName": "Indiranagar Store (#02)",
+    "submittedByStaffName": "Rohan Nair",
+    "refundAmount": 3200,
+    "currency": "INR",
+    "paymentRail": "bank_transfer",
+    "reasonCategory": "order_cancelled",
+    "reasonSummary": "Partial line-item cancellation requested prior to backorder shipment.",
+    "submissionDate": "2026-12-19T17:05:00Z",
+    "lastUpdated": "2026-12-20T11:30:00Z",
+    "status": "rejected",
+    "assignedSupportOfficer": "Siddharth Verma",
+    "flagged": true,
+    "flagReason": "Verify bank rejection code before communicating resolution to store.",
+    "flaggedAt": "2026-12-20T11:30:00Z",
+    "flaggedBy": "Siddharth Verma",
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-19T18:00:00Z",
+      "bankSubmissionReference": "TEST-SUB-1034",
+      "forwardedDocumentIds": [],
+      "forwardedByName": "Siddharth Verma",
+      "bankAcknowledgementTimestamp": "2026-12-19T19:00:00Z",
+      "bankReviewStatus": "rejected",
+      "decisionStatus": "rejected",
+      "rejectionReason": "Illustrative test rejection: beneficiary rail mismatch reported by clearing partner.",
+      "bankResponseCode": "TEST-REJ-412",
+      "rejectionTimestamp": "2026-12-20T10:45:00Z",
+      "responseTimestamp": "2026-12-20T10:45:00Z"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": false,
+      "initiationStatus": "not_applicable"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "not_applicable"
+    },
+    "timeline": [
+      {
+        "id": "evt-1034-1",
+        "timestamp": "2026-12-19T17:05:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Rohan Nair (STR-BLR-02)",
+        "action": "Store Submission",
+        "summary": "Partial cancellation refund registered at store desk.",
+        "reference": "PB-2026-1034"
+      },
+      {
+        "id": "evt-1034-2",
+        "timestamp": "2026-12-20T10:45:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Illustrative Test Feed",
+        "action": "Bank Rejected",
+        "summary": "Declined due to beneficiary rail mismatch (illustrative test response).",
+        "reference": "TEST-REJ-412"
+      },
+      {
+        "id": "evt-1034-3",
+        "timestamp": "2026-12-20T11:30:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "PaySorter Support · Siddharth Verma",
+        "action": "Case Flagged",
+        "summary": "Flagged for escalation review before updating store.",
+        "reference": "FLAG-1034"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-ICICI-03",
+    "assignedOfficerId": "SUP-04"
+  },
+  {
+    "caseId": "PB-2026-1033",
+    "transactionId": "TXN-98358119",
+    "orderReference": "ORD-550890",
+    "purchaseDate": "2026-12-12",
+    "storeBranchId": "STR-DEL-03",
+    "storeBranchName": "Connaught Place (#03)",
+    "submittedByStaffName": "Priya Kapoor",
+    "refundAmount": 1795,
+    "currency": "INR",
+    "paymentRail": "tokenized_card_rail",
+    "reasonCategory": "item_returned",
+    "reasonSummary": "Unopened travel adapter returned with original receipt.",
+    "submissionDate": "2026-12-18T11:45:00Z",
+    "lastUpdated": "2026-12-19T13:20:00Z",
+    "status": "completed",
+    "assignedSupportOfficer": "Kavya Menon",
+    "settlementReference": "TEST-STL-770998",
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-18T14:20:00Z",
+      "bankSubmissionReference": "TEST-SUB-1033",
+      "forwardedDocumentIds": [],
+      "forwardedByName": "Kavya Menon",
+      "bankAcknowledgementTimestamp": "2026-12-18T15:10:00Z",
+      "bankReviewStatus": "approved",
+      "decisionStatus": "approved",
+      "approvalTimestamp": "2026-12-19T08:40:00Z",
+      "bankResponseCode": "TEST-APR-000"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": true,
+      "initiationTimestamp": "2026-12-19T10:15:00Z",
+      "initiatingInstitution": "Illustrative Clearing Bank (Test)",
+      "authorizedOperator": "Bank Ops Clearing Desk (Test)",
+      "refundTransactionReference": "TEST-INIT-882405",
+      "refundAmount": 1795,
+      "initiationStatus": "initiated"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "credited",
+      "creditedAmount": 1795,
+      "creditConfirmationTimestamp": "2026-12-19T13:20:00Z",
+      "refundReferenceNumber": "TEST-STL-770998",
+      "paymentProviderConfirmationRef": "TEST-PSP-CONF-98841"
+    },
+    "timeline": [
+      {
+        "id": "evt-1033-1",
+        "timestamp": "2026-12-18T11:45:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Priya Kapoor (STR-DEL-03)",
+        "action": "Store Submission",
+        "summary": "Refund case submitted for returned adapter.",
+        "reference": "PB-2026-1033"
+      },
+      {
+        "id": "evt-1033-2",
+        "timestamp": "2026-12-19T13:20:00Z",
+        "actorRole": "bank_ops",
+        "actorLabel": "Bank Operations · Clearing Team (Test)",
+        "action": "Credit Confirmed",
+        "summary": "Illustrative test confirmation: ₹1,795.00 credited to original payment source.",
+        "reference": "TEST-PSP-CONF-98841"
+      }
+    ],
+    "paymentCompanyId": "PC-PAYSORTER-01",
+    "bankId": "BNK-AXIS-01",
+    "assignedOfficerId": "SUP-01"
+  },
+  {
+    "caseId": "PB-2026-1032",
+    "transactionId": "TXN-NXP-900412",
+    "orderReference": "ORD-NXP-77410",
+    "purchaseDate": "2026-12-10",
+    "storeBranchId": "STR-NXP-01",
+    "storeBranchName": "NexaPay Demo Store (#01)",
+    "paymentCompanyId": "PC-NEXAPAY-02",
+    "bankId": "BNK-HDFC-02",
+    "submittedByStaffName": "Siddharth Kulkarni",
+    "refundAmount": 4250,
+    "currency": "INR",
+    "paymentRail": "instant_pay",
+    "reasonCategory": "item_returned",
+    "reasonSummary": "Customer returned unopened headphones within return window (sample NexaPay case).",
+    "submissionDate": "2026-12-12T10:15:00Z",
+    "lastUpdated": "2026-12-12T14:20:00Z",
+    "status": "processing",
+    "supportingDocuments": [
+      {
+        "id": "doc-nxp-1032-1",
+        "fileName": "nexapay_return_receipt_77410.pdf",
+        "mimeType": "application/pdf",
+        "fileSizeBytes": 184220,
+        "uploadedAt": "2026-12-12T10:15:00Z",
+        "uploadedByRole": "store_staff",
+        "uploadedByStaffName": "Siddharth Kulkarni",
+        "storageReference": "test-vault/nexapay_return_receipt_77410.pdf",
+        "category": "return_receipt",
+        "verifiedBySupport": true,
+        "verifiedByName": "Arjun Malhotra",
+        "verifiedAt": "2026-12-12T13:40:00Z",
+        "forwardedToBank": true,
+        "forwardedToBankAt": "2026-12-12T14:20:00Z",
+        "forwardedToBankBy": "Arjun Malhotra"
+      }
+    ],
+    "bankTracking": {
+      "isSimulatedTestData": true,
+      "bankSubmissionTimestamp": "2026-12-12T14:20:00Z",
+      "bankSubmissionReference": "TEST-SUB-1032",
+      "forwardedDocumentIds": [
+        "doc-nxp-1032-1"
+      ],
+      "forwardedByName": "Arjun Malhotra",
+      "bankReviewStatus": "awaiting_acknowledgement",
+      "decisionStatus": "pending"
+    },
+    "initiationTracking": {
+      "isSimulatedTestData": true,
+      "initiated": false,
+      "initiationStatus": "awaiting_initiation"
+    },
+    "creditTracking": {
+      "isSimulatedTestData": true,
+      "status": "awaiting_initiation"
+    },
+    "timeline": [
+      {
+        "id": "evt-nxp-1",
+        "timestamp": "2026-12-12T10:15:00Z",
+        "actorRole": "store_staff",
+        "actorLabel": "Store Staff · Siddharth Kulkarni (STR-NXP-01)",
+        "action": "Store Submission",
+        "summary": "Refund case registered under NexaPay Processing Ltd for original payment via HDFC Merchant Bank (Test).",
+        "reference": "PB-2026-1032"
+      },
+      {
+        "id": "evt-nxp-2",
+        "timestamp": "2026-12-12T14:20:00Z",
+        "actorRole": "support_agent",
+        "actorLabel": "NexaPay Processing · Arjun Malhotra",
+        "action": "Forwarded to Bank Operations",
+        "summary": "Forwarded case with 1 verified document to HDFC Merchant Bank (Test) (BNK-HDFC-02) (test coordination).",
+        "reference": "TEST-SUB-1032"
+      }
+    ]
+  }
+]

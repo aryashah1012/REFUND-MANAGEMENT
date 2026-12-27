@@ -21,11 +21,16 @@ import type {
   RefundRecord,
   RepositoryResult,
 } from '../src/types/refund.ts';
-import { documentStore } from './documentStore.ts';
+import {
+  demoDocumentStore,
+  documentStore,
+  type DocumentStore,
+} from './documentStore.ts';
 import type { SafeUserProfile } from './types.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const REFUNDS_FILE = path.resolve(DATA_DIR, 'refunds.json');
+const DEMO_REFUNDS_FILE = path.resolve(DATA_DIR, 'demo', 'refunds.json');
 
 const ALLOWED_DOCUMENT_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 const ALLOWED_DOCUMENT_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'] as const;
@@ -39,9 +44,9 @@ const ALLOWED_DOCUMENT_CATEGORIES = [
 const MAX_DOCUMENT_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_DOCUMENTS_PER_REQUEST = 8;
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function ensureDataDir(dir: string = DATA_DIR): void {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
@@ -244,20 +249,31 @@ const NEXAPAY_SAMPLE_RECORD: RefundRecord = {
   ],
 };
 
-class ServerRefundStore {
+export class ServerRefundStore {
+  private readonly refundsFile: string;
+  private readonly docStore: DocumentStore;
+  private readonly allowReset: boolean;
   private records: RefundRecord[] = [];
 
-  constructor() {
+  constructor(
+    refundsFile: string = REFUNDS_FILE,
+    docStore: DocumentStore = documentStore,
+    allowReset = false
+  ) {
+    this.refundsFile = path.resolve(refundsFile);
+    assertSafePath(this.refundsFile);
+    this.docStore = docStore;
+    this.allowReset = allowReset;
     this.load();
   }
 
   private load(): void {
     let loaded = false;
     try {
-      ensureDataDir();
-      assertSafePath(REFUNDS_FILE);
-      if (fs.existsSync(REFUNDS_FILE)) {
-        const raw = fs.readFileSync(REFUNDS_FILE, 'utf-8');
+      ensureDataDir(path.dirname(this.refundsFile));
+      assertSafePath(this.refundsFile);
+      if (fs.existsSync(this.refundsFile)) {
+        const raw = fs.readFileSync(this.refundsFile, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           this.records = sortByNewest(parsed);
@@ -382,18 +398,53 @@ class ServerRefundStore {
 
   private persist(): void {
     try {
-      ensureDataDir();
-      assertSafePath(REFUNDS_FILE);
-      fs.writeFileSync(REFUNDS_FILE, JSON.stringify(sortByNewest(this.records), null, 2), 'utf-8');
+      ensureDataDir(path.dirname(this.refundsFile));
+      assertSafePath(this.refundsFile);
+      fs.writeFileSync(this.refundsFile, JSON.stringify(sortByNewest(this.records), null, 2), 'utf-8');
     } catch {
       // Ignore write failures safely
     }
   }
 
+  reset(): void {
+    if (!this.allowReset) {
+      throw new Error('Reset is only permitted on isolated demo refund stores.');
+    }
+    this.docStore.reset();
+    this.records = sortByNewest(structuredClone(MOCK_REFUND_RECORDS));
+    for (const record of this.records) {
+      if (!record.paymentCompanyId) {
+        record.paymentCompanyId =
+          record.storeBranchId === 'STR-NXP-01' ? 'PC-NEXAPAY-02' : 'PC-PAYSORTER-01';
+      }
+      if (!record.bankId) {
+        const mapped = CASE_BANK_HYDRATION_MAP[record.caseId];
+        if (mapped) {
+          record.bankId = mapped;
+        } else {
+          const suffix = Number.parseInt(record.caseId.split('-').pop() ?? '0', 10);
+          record.bankId = BANK_FALLBACK_CYCLE[Math.abs(suffix) % BANK_FALLBACK_CYCLE.length];
+        }
+      }
+      if (record.assignedSupportOfficer && !record.assignedOfficerId) {
+        const officer = SUPPORT_OFFICERS.find((o) => o.name === record.assignedSupportOfficer);
+        if (officer) {
+          record.assignedOfficerId = officer.id;
+        }
+      }
+      this.normalizeRejectedRecord(record);
+    }
+    if (!this.records.some((r) => r.caseId === NEXAPAY_SAMPLE_RECORD.caseId)) {
+      this.records.push(structuredClone(NEXAPAY_SAMPLE_RECORD));
+    }
+    this.records = sortByNewest(this.records);
+    this.persist();
+  }
+
   private hydrateRecord(record: RefundRecord): RefundRecord {
     const hydrateDoc = (doc: RefundDocumentRef): RefundDocumentRef => ({
       ...doc,
-      hasStoredFile: documentStore.hasFile(doc.id),
+      hasStoredFile: this.docStore.hasFile(doc.id),
       caseId: doc.caseId ?? record.caseId,
       storeId: doc.storeId ?? record.storeBranchId,
     });
@@ -836,7 +887,7 @@ class ServerRefundStore {
     const caseId = `PB-2026-${nextNum}`;
     const now = new Date().toISOString();
 
-    const bindResult = documentStore.bindDocumentsToCase(
+    const bindResult = this.docStore.bindDocumentsToCase(
       docsResult.docs.map((d) => d.id),
       caseId,
       user.storeId,
@@ -990,7 +1041,7 @@ class ServerRefundStore {
 
     let boundResponseDocs: RefundDocumentRef[] = [];
     if (docsResult.docs.length > 0) {
-      const bindResult = documentStore.bindDocumentsToCase(
+      const bindResult = this.docStore.bindDocumentsToCase(
         docsResult.docs.map((d) => d.id),
         caseId,
         user.storeId,
@@ -2438,4 +2489,5 @@ class ServerRefundStore {
   }
 }
 
-export const refundStore = new ServerRefundStore();
+export const refundStore = new ServerRefundStore(REFUNDS_FILE, documentStore, false);
+export const demoRefundStore = new ServerRefundStore(DEMO_REFUNDS_FILE, demoDocumentStore, true);

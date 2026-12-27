@@ -110,6 +110,7 @@ export interface SafeUserProfile {
   isOwner?: boolean;
   ownerEmail?: string;
   passkeyCount?: number;
+  isDemo?: boolean;
 }
 
 export interface ServerSession {
@@ -126,6 +127,7 @@ export interface ServerSession {
   paymentCompanyRole?: 'manager' | 'officer';
   officerId?: string;
   officerName?: string;
+  isDemo?: boolean;
 }
 
 export interface OtpRecord {

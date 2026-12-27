@@ -26,6 +26,7 @@ interface OfficerSidebarProps {
   onCloseMobile: () => void;
   onSwitchToManager: () => void;
   onSwitchPortal: () => void;
+  isDemoMode?: boolean;
 }
 
 const NAV_ITEMS: { key: OfficerNavKey; label: string; icon: typeof LayoutDashboard }[] = [
@@ -51,6 +52,7 @@ export function OfficerSidebar({
   onCloseMobile,
   onSwitchToManager,
   onSwitchPortal,
+  isDemoMode,
 }: OfficerSidebarProps) {
   const content = (
     <div className="flex flex-col h-full bg-white text-slate-900 border-r border-slate-200/90">
@@ -153,7 +155,7 @@ export function OfficerSidebar({
         <div className="rounded-xl bg-white border border-violet-200/80 p-3.5 space-y-2 shadow-2xs">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-violet-700">
             <Headphones className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Active Officer (Dev)</span>
+            <span>{isDemoMode ? 'Active Officer (Demo)' : 'Active Officer (Dev)'}</span>
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-900 truncate">{activeOfficer.name}</p>
@@ -194,7 +196,7 @@ export function OfficerSidebar({
           onClick={onSwitchPortal}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors"
         >
-          <span>All Portals (Dev Preview)</span>
+          <span>{isDemoMode ? 'Switch Demo Portal' : 'All Portals (Dev Preview)'}</span>
         </button>
       </div>
     </div>

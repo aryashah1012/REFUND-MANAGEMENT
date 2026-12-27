@@ -5,7 +5,7 @@ import type { DocumentCategory, RefundDocumentRef } from '../src/types/refund.ts
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const DOCS_DIR = path.resolve(DATA_DIR, 'documents');
-const INDEX_FILE = path.resolve(DOCS_DIR, 'index.json');
+const DEMO_DOCS_DIR = path.resolve(DATA_DIR, 'demo', 'documents');
 
 export const ALLOWED_DOCUMENT_MIME_TYPES = [
   'application/pdf',
@@ -38,19 +38,20 @@ export interface StoredDocumentMeta {
   uploadedAt: string;
   uploadedByRole: RefundDocumentRef['uploadedByRole'];
   uploadedByStaffName: string;
-  storagePath: string; // Strictly relative to .data/documents
+  storagePath: string; // Strictly relative to the store's docsDir
   storageReference: string;
 }
 
-function ensureDocsDir(): void {
-  if (!fs.existsSync(DOCS_DIR)) {
-    fs.mkdirSync(DOCS_DIR, { recursive: true });
+function ensureDir(dir: string): void {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
-function assertSafeDocPath(target: string): string {
+function assertSafePathIn(dir: string, target: string): string {
   const resolved = path.resolve(target);
-  if (!resolved.startsWith(DOCS_DIR + path.sep)) {
+  const base = path.resolve(dir);
+  if (!resolved.startsWith(base + path.sep)) {
     throw new Error('Unsafe document storage path.');
   }
   return resolved;
@@ -115,18 +116,31 @@ function verifyMagicBytes(buffer: Buffer, mimeType: StoredDocumentMeta['mimeType
   return false;
 }
 
-class DocumentStore {
+export class DocumentStore {
+  private readonly docsDir: string;
+  private readonly indexFile: string;
+  private readonly allowReset: boolean;
   private index: Record<string, StoredDocumentMeta> = {};
 
-  constructor() {
+  constructor(baseDir: string = DOCS_DIR, allowReset = false) {
+    this.docsDir = path.resolve(baseDir);
+    if (!this.docsDir.startsWith(DATA_DIR + path.sep)) {
+      throw new Error('DocumentStore baseDir must reside inside .data directory.');
+    }
+    this.indexFile = path.resolve(this.docsDir, 'index.json');
+    this.allowReset = allowReset;
     this.load();
+  }
+
+  private assertPath(target: string): string {
+    return assertSafePathIn(this.docsDir, target);
   }
 
   private load(): void {
     try {
-      ensureDocsDir();
-      if (fs.existsSync(INDEX_FILE)) {
-        const raw = fs.readFileSync(INDEX_FILE, 'utf-8');
+      ensureDir(this.docsDir);
+      if (fs.existsSync(this.indexFile)) {
+        const raw = fs.readFileSync(this.indexFile, 'utf-8');
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           this.index = parsed as Record<string, StoredDocumentMeta>;
@@ -138,9 +152,29 @@ class DocumentStore {
   }
 
   private persist(): void {
-    ensureDocsDir();
-    assertSafeDocPath(INDEX_FILE);
-    fs.writeFileSync(INDEX_FILE, JSON.stringify(this.index, null, 2), 'utf-8');
+    ensureDir(this.docsDir);
+    this.assertPath(this.indexFile);
+    fs.writeFileSync(this.indexFile, JSON.stringify(this.index, null, 2), 'utf-8');
+  }
+
+  reset(): void {
+    if (!this.allowReset) {
+      throw new Error('Reset is only permitted on isolated demo document stores.');
+    }
+    ensureDir(this.docsDir);
+    for (const entry of fs.readdirSync(this.docsDir)) {
+      if (entry === 'index.json') continue;
+      const target = this.assertPath(path.join(this.docsDir, entry));
+      try {
+        if (fs.statSync(target).isFile()) {
+          fs.unlinkSync(target);
+        }
+      } catch {
+        // Ignore missing/unremovable entries
+      }
+    }
+    this.index = {};
+    this.persist();
   }
 
   saveUploadedDocument(input: {
@@ -196,9 +230,9 @@ class DocumentStore {
 
     const docId = `doc-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
     const storagePath = `${docId}${ext}`;
-    const fullPath = assertSafeDocPath(path.join(DOCS_DIR, storagePath));
+    const fullPath = this.assertPath(path.join(this.docsDir, storagePath));
 
-    ensureDocsDir();
+    ensureDir(this.docsDir);
     fs.writeFileSync(fullPath, input.buffer);
 
     const sha256 = crypto.createHash('sha256').update(input.buffer).digest('hex');
@@ -265,7 +299,7 @@ class DocumentStore {
     const meta = this.index[docId];
     if (!meta) return false;
     try {
-      const fullPath = assertSafeDocPath(path.join(DOCS_DIR, meta.storagePath));
+      const fullPath = this.assertPath(path.join(this.docsDir, meta.storagePath));
       return fs.existsSync(fullPath);
     } catch {
       return false;
@@ -333,7 +367,7 @@ class DocumentStore {
       };
     }
     try {
-      const fullPath = assertSafeDocPath(path.join(DOCS_DIR, meta.storagePath));
+      const fullPath = this.assertPath(path.join(this.docsDir, meta.storagePath));
       if (fs.existsSync(fullPath)) {
         fs.unlinkSync(fullPath);
       }
@@ -358,7 +392,7 @@ class DocumentStore {
     }
     let fullPath: string;
     try {
-      fullPath = assertSafeDocPath(path.join(DOCS_DIR, meta.storagePath));
+      fullPath = this.assertPath(path.join(this.docsDir, meta.storagePath));
     } catch {
       return { ok: false, status: 400, message: 'Invalid document storage reference.' };
     }
@@ -374,4 +408,5 @@ class DocumentStore {
   }
 }
 
-export const documentStore = new DocumentStore();
+export const documentStore = new DocumentStore(DOCS_DIR, false);
+export const demoDocumentStore = new DocumentStore(DEMO_DOCS_DIR, true);

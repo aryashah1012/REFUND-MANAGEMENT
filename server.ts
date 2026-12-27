@@ -7,13 +7,22 @@ import {
   SESSION_COOKIE_NAME,
   authStore,
 } from './server/authStore.ts';
-import { refundStore } from './server/refundStore.ts';
+import { demoRefundStore, refundStore } from './server/refundStore.ts';
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
   MAX_DOCUMENT_SIZE_BYTES,
+  demoDocumentStore,
   documentStore,
 } from './server/documentStore.ts';
 import type { PlatformRole, PortalSlug, SafeUserProfile } from './server/types.ts';
+
+function getRefundStoreForUser(user: SafeUserProfile) {
+  return user.isDemo ? demoRefundStore : refundStore;
+}
+
+function getDocumentStoreForUser(user: SafeUserProfile) {
+  return user.isDemo ? demoDocumentStore : documentStore;
+}
 
 interface AuthedRequest extends Request {
   authUser?: SafeUserProfile;
@@ -244,6 +253,65 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // ---- INTERACTIVE DEMO MODE (AVAILABLE IN DEV & PROD — STRICTLY ISOLATED) ----
+  app.get('/api/demo/options', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      mode: 'DEMO',
+      options: authStore.getDemoOptions(),
+    });
+  });
+
+  app.post('/api/demo/enter', (req: Request, res: Response) => {
+    const portal = parsePortalSlug(req.body?.portal);
+    if (!portal) {
+      res.status(400).json({ ok: false, message: 'Invalid portal identifier.' });
+      return;
+    }
+    const rawSubRole = req.body?.paymentCompanyRole;
+    const paymentCompanyRole: 'manager' | 'officer' | undefined =
+      rawSubRole === 'manager' || rawSubRole === 'officer' ? rawSubRole : undefined;
+    const result = authStore.createDemoSession({
+      portal,
+      storeId: typeof req.body?.storeId === 'string' ? req.body.storeId : undefined,
+      paymentCompanyId:
+        typeof req.body?.paymentCompanyId === 'string' ? req.body.paymentCompanyId : undefined,
+      bankId: typeof req.body?.bankId === 'string' ? req.body.bankId : undefined,
+      paymentCompanyRole,
+      officerId: typeof req.body?.officerId === 'string' ? req.body.officerId : undefined,
+      officerName: typeof req.body?.officerName === 'string' ? req.body.officerName : undefined,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, message: result.message });
+      return;
+    }
+    setAuthCookie(res, result.rawToken, result.expiresAt, true);
+    res.json({
+      ok: true,
+      user: result.user,
+      keepLoggedIn: true,
+      expiresAt: result.expiresAt,
+      mode: 'DEMO',
+    });
+  });
+
+  app.post('/api/demo/reset', (req: AuthedRequest, res: Response) => {
+    if (!attachSession(req) || !req.authUser || !req.authUser.isDemo) {
+      res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN',
+        message: 'Demo data reset is only allowed from an active Demo Mode session.',
+      });
+      return;
+    }
+    demoRefundStore.reset();
+    res.json({
+      ok: true,
+      message: 'Demo sandbox records and documents have been reset to defaults.',
+      data: demoRefundStore.listForUser(req.authUser),
+    });
+  });
+
   // ---- CURRENT SESSION ----
   app.get('/api/auth/me', (req: AuthedRequest, res: Response) => {
     if (!attachSession(req) || !req.authUser) {
@@ -356,13 +424,24 @@ async function startServer(): Promise<void> {
   });
 
   // ---- FORGOT PASSWORD OTP FLOW ----
-  app.post('/api/auth/forgot-password/request-otp', async (req: Request, res: Response) => {
+  app.post('/api/auth/forgot-password/request-otp', async (req: AuthedRequest, res: Response) => {
     const portal = parsePortalSlug(req.body?.portal);
     const email = typeof req.body?.email === 'string' ? req.body.email : '';
     if (!portal || !email.trim() || !email.includes('@')) {
       res.status(400).json({
         ok: false,
         message: 'Enter a valid email address for the selected portal.',
+      });
+      return;
+    }
+
+    attachSession(req);
+    if (req.authUser?.isDemo || email.trim().toLowerCase().endsWith('@demo.paysorter.local')) {
+      res.status(200).json({
+        ok: true,
+        status: 200,
+        emailDeliveryStatus: 'pending_integration',
+        message: 'Demo Mode does not send real emails or OTP codes.',
       });
       return;
     }
@@ -421,14 +500,14 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, message: result.message });
   });
 
-  // ---- SHARED REFUND API (STRICT SERVER-SIDE RBAC) ----
+  // ---- SHARED REFUND API (STRICT SERVER-SIDE RBAC + DEMO ISOLATION) ----
   app.get(
     '/api/refunds',
     requireAuth(['store_staff', 'support_agent', 'bank_ops']),
     (req: AuthedRequest, res: Response) => {
       res.json({
         ok: true,
-        data: refundStore.listForUser(req.authUser!),
+        data: getRefundStoreForUser(req.authUser!).listForUser(req.authUser!),
       });
     }
   );
@@ -438,7 +517,7 @@ async function startServer(): Promise<void> {
     requireAuth(['store_staff']),
     (req: AuthedRequest, res: Response) => {
       const txnId = typeof req.query.txnId === 'string' ? req.query.txnId : '';
-      const existing = refundStore.findByTransactionId(txnId);
+      const existing = getRefundStoreForUser(req.authUser!).findByTransactionId(txnId);
       if (!existing) {
         res.json({ ok: true, exists: false });
         return;
@@ -471,7 +550,8 @@ async function startServer(): Promise<void> {
       }
 
       const rawCaseId = req.get('X-Case-Id')?.trim() || '';
-      if (rawCaseId && !refundStore.canStoreAccessCase(user, rawCaseId)) {
+      const activeRefundStore = getRefundStoreForUser(user);
+      if (rawCaseId && !activeRefundStore.canStoreAccessCase(user, rawCaseId)) {
         res.status(403).json({
           ok: false,
           message: 'You can only upload documents to refund cases belonging to your store.',
@@ -504,7 +584,7 @@ async function startServer(): Promise<void> {
       }
 
       const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const saved = documentStore.saveUploadedDocument({
+      const saved = getDocumentStoreForUser(user).saveUploadedDocument({
         buffer: bodyBuffer,
         originalFileName,
         mimeType: contentType,
@@ -537,7 +617,7 @@ async function startServer(): Promise<void> {
         res.status(403).json({ ok: false, message: 'Store assignment required.' });
         return;
       }
-      const result = documentStore.deleteStagedDocument(
+      const result = getDocumentStoreForUser(user).deleteStagedDocument(
         String(req.params.docId),
         user.storeId,
         user.paymentCompanyId
@@ -556,13 +636,17 @@ async function startServer(): Promise<void> {
     (req: AuthedRequest, res: Response) => {
       const caseId = String(req.params.caseId);
       const docId = String(req.params.docId);
-      const auth = refundStore.authorizeDocumentRead(req.authUser!, caseId, docId);
+      const auth = getRefundStoreForUser(req.authUser!).authorizeDocumentRead(
+        req.authUser!,
+        caseId,
+        docId
+      );
       if (!auth.ok) {
         res.status(auth.status).json({ ok: false, message: auth.message });
         return;
       }
 
-      const fileRes = documentStore.readDocumentBytes(docId);
+      const fileRes = getDocumentStoreForUser(req.authUser!).readDocumentBytes(docId);
       if (!fileRes.ok) {
         res.status(fileRes.status).json({
           ok: false,
@@ -596,7 +680,7 @@ async function startServer(): Promise<void> {
     '/api/refunds',
     requireAuth(['store_staff']),
     (req: AuthedRequest, res: Response) => {
-      sendRepoResult(res, refundStore.submitRefund(req.authUser!, req.body ?? {}));
+      sendRepoResult(res, getRefundStoreForUser(req.authUser!).submitRefund(req.authUser!, req.body ?? {}));
     }
   );
 
@@ -606,7 +690,11 @@ async function startServer(): Promise<void> {
     (req: AuthedRequest, res: Response) => {
       sendRepoResult(
         res,
-        refundStore.submitInfoResponse(req.authUser!, String(req.params.caseId), req.body ?? {})
+        getRefundStoreForUser(req.authUser!).submitInfoResponse(
+          req.authUser!,
+          String(req.params.caseId),
+          req.body ?? {}
+        )
       );
     }
   );
@@ -620,7 +708,12 @@ async function startServer(): Promise<void> {
       const officerId = typeof req.body?.officerId === 'string' ? req.body.officerId : undefined;
       sendRepoResult(
         res,
-        refundStore.assignOfficer(req.authUser!, String(req.params.caseId), officerName, officerId)
+        getRefundStoreForUser(req.authUser!).assignOfficer(
+          req.authUser!,
+          String(req.params.caseId),
+          officerName,
+          officerId
+        )
       );
     }
   );
@@ -630,7 +723,14 @@ async function startServer(): Promise<void> {
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
       const content = typeof req.body?.content === 'string' ? req.body.content : '';
-      sendRepoResult(res, refundStore.addInternalNote(req.authUser!, String(req.params.caseId), content));
+      sendRepoResult(
+        res,
+        getRefundStoreForUser(req.authUser!).addInternalNote(
+          req.authUser!,
+          String(req.params.caseId),
+          content
+        )
+      );
     }
   );
 
@@ -640,7 +740,15 @@ async function startServer(): Promise<void> {
     (req: AuthedRequest, res: Response) => {
       const flagged = Boolean(req.body?.flagged);
       const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
-      sendRepoResult(res, refundStore.toggleFlag(req.authUser!, String(req.params.caseId), flagged, reason));
+      sendRepoResult(
+        res,
+        getRefundStoreForUser(req.authUser!).toggleFlag(
+          req.authUser!,
+          String(req.params.caseId),
+          flagged,
+          reason
+        )
+      );
     }
   );
 
@@ -649,7 +757,14 @@ async function startServer(): Promise<void> {
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
-      sendRepoResult(res, refundStore.requestStoreInfo(req.authUser!, String(req.params.caseId), message));
+      sendRepoResult(
+        res,
+        getRefundStoreForUser(req.authUser!).requestStoreInfo(
+          req.authUser!,
+          String(req.params.caseId),
+          message
+        )
+      );
     }
   );
 
@@ -671,7 +786,7 @@ async function startServer(): Promise<void> {
         typeof req.body?.verificationNote === 'string' ? req.body.verificationNote : undefined;
       sendRepoResult(
         res,
-        refundStore.verifyDocument(
+        getRefundStoreForUser(req.authUser!).verifyDocument(
           req.authUser!,
           String(req.params.caseId),
           String(req.params.docId),
@@ -691,7 +806,12 @@ async function startServer(): Promise<void> {
       const bankId = typeof req.body?.bankId === 'string' ? req.body.bankId : undefined;
       sendRepoResult(
         res,
-        refundStore.forwardToBank(req.authUser!, String(req.params.caseId), docIds, bankId)
+        getRefundStoreForUser(req.authUser!).forwardToBank(
+          req.authUser!,
+          String(req.params.caseId),
+          docIds,
+          bankId
+        )
       );
     }
   );
@@ -703,7 +823,11 @@ async function startServer(): Promise<void> {
       const note = typeof req.body?.note === 'string' ? req.body.note : '';
       sendRepoResult(
         res,
-        refundStore.addOfficerTrackingNote(req.authUser!, String(req.params.caseId), note)
+        getRefundStoreForUser(req.authUser!).addOfficerTrackingNote(
+          req.authUser!,
+          String(req.params.caseId),
+          note
+        )
       );
     }
   );
@@ -716,7 +840,7 @@ async function startServer(): Promise<void> {
         typeof req.body?.summaryOfWork === 'string' ? req.body.summaryOfWork : '';
       sendRepoResult(
         res,
-        refundStore.submitForManagerVerification(
+        getRefundStoreForUser(req.authUser!).submitForManagerVerification(
           req.authUser!,
           String(req.params.caseId),
           summaryOfWork
@@ -733,7 +857,12 @@ async function startServer(): Promise<void> {
       const notes = typeof req.body?.notes === 'string' ? req.body.notes : '';
       sendRepoResult(
         res,
-        refundStore.managerVerifyOutcome(req.authUser!, String(req.params.caseId), outcome, notes)
+        getRefundStoreForUser(req.authUser!).managerVerifyOutcome(
+          req.authUser!,
+          String(req.params.caseId),
+          outcome,
+          notes
+        )
       );
     }
   );
@@ -746,7 +875,7 @@ async function startServer(): Promise<void> {
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
       sendRepoResult(
         res,
-        refundStore.managerCommunicateFinal(
+        getRefundStoreForUser(req.authUser!).managerCommunicateFinal(
           req.authUser!,
           String(req.params.caseId),
           outcomeStatus,
@@ -763,7 +892,11 @@ async function startServer(): Promise<void> {
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
       sendRepoResult(
         res,
-        refundStore.communicateDecision(req.authUser!, String(req.params.caseId), message)
+        getRefundStoreForUser(req.authUser!).communicateDecision(
+          req.authUser!,
+          String(req.params.caseId),
+          message
+        )
       );
     }
   );
@@ -773,7 +906,13 @@ async function startServer(): Promise<void> {
     '/api/refunds/:caseId/bank/acknowledge',
     requireAuth(['bank_ops']),
     (req: AuthedRequest, res: Response) => {
-      sendRepoResult(res, refundStore.bankAcknowledge(req.authUser!, String(req.params.caseId)));
+      sendRepoResult(
+        res,
+        getRefundStoreForUser(req.authUser!).bankAcknowledge(
+          req.authUser!,
+          String(req.params.caseId)
+        )
+      );
     }
   );
 
@@ -782,7 +921,14 @@ async function startServer(): Promise<void> {
     requireAuth(['bank_ops']),
     (req: AuthedRequest, res: Response) => {
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
-      sendRepoResult(res, refundStore.bankRequestInfo(req.authUser!, String(req.params.caseId), message));
+      sendRepoResult(
+        res,
+        getRefundStoreForUser(req.authUser!).bankRequestInfo(
+          req.authUser!,
+          String(req.params.caseId),
+          message
+        )
+      );
     }
   );
 
@@ -795,7 +941,13 @@ async function startServer(): Promise<void> {
       const responseCode = typeof req.body?.responseCode === 'string' ? req.body.responseCode : '';
       sendRepoResult(
         res,
-        refundStore.bankDecision(req.authUser!, String(req.params.caseId), decision, reason, responseCode)
+        getRefundStoreForUser(req.authUser!).bankDecision(
+          req.authUser!,
+          String(req.params.caseId),
+          decision,
+          reason,
+          responseCode
+        )
       );
     }
   );
@@ -810,7 +962,11 @@ async function startServer(): Promise<void> {
           : '';
       sendRepoResult(
         res,
-        refundStore.bankInitiateRefund(req.authUser!, String(req.params.caseId), ref)
+        getRefundStoreForUser(req.authUser!).bankInitiateRefund(
+          req.authUser!,
+          String(req.params.caseId),
+          ref
+        )
       );
     }
   );
@@ -833,7 +989,7 @@ async function startServer(): Promise<void> {
       const note = typeof req.body?.note === 'string' ? req.body.note : '';
       sendRepoResult(
         res,
-        refundStore.bankUpdateCreditStatus(
+        getRefundStoreForUser(req.authUser!).bankUpdateCreditStatus(
           req.authUser!,
           String(req.params.caseId),
           rawStatus,
@@ -844,11 +1000,15 @@ async function startServer(): Promise<void> {
     }
   );
 
-  // ---- STORE REGISTRATION REVIEW (PAYMENT COMPANY / SUPPORT ONLY) ----
+  // ---- STORE REGISTRATION REVIEW (PAYMENT COMPANY / SUPPORT ONLY — ISOLATED FROM DEMO) ----
   app.get(
     '/api/store-registrations',
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
+      if (req.authUser?.isDemo) {
+        res.json({ ok: true, data: [] });
+        return;
+      }
       const paymentCompanyId = req.authUser?.paymentCompanyId ?? '';
       if (!paymentCompanyId) {
         res.status(403).json({
@@ -868,6 +1028,14 @@ async function startServer(): Promise<void> {
     '/api/store-registrations/:userId/approve',
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
+      if (req.authUser?.isDemo) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          message: 'Store registration approvals are disabled in Demo Mode to protect real records.',
+        });
+        return;
+      }
       const paymentCompanyId = req.authUser?.paymentCompanyId ?? '';
       if (!paymentCompanyId) {
         res.status(403).json({ ok: false, message: 'Payment Company assignment required.' });
@@ -890,6 +1058,14 @@ async function startServer(): Promise<void> {
     '/api/store-registrations/:userId/reject',
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
+      if (req.authUser?.isDemo) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          message: 'Store registration actions are disabled in Demo Mode to protect real records.',
+        });
+        return;
+      }
       const paymentCompanyId = req.authUser?.paymentCompanyId ?? '';
       if (!paymentCompanyId) {
         res.status(403).json({ ok: false, message: 'Payment Company assignment required.' });
@@ -914,6 +1090,14 @@ async function startServer(): Promise<void> {
     '/api/store-registrations/:userId/notes',
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
+      if (req.authUser?.isDemo) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          message: 'Store registration notes are disabled in Demo Mode to protect real records.',
+        });
+        return;
+      }
       const paymentCompanyId = req.authUser?.paymentCompanyId ?? '';
       if (!paymentCompanyId) {
         res.status(403).json({ ok: false, message: 'Payment Company assignment required.' });

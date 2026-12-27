@@ -22,6 +22,7 @@ export interface AuthUser {
   isOwner?: boolean;
   ownerEmail?: string;
   passkeyCount?: number;
+  isDemo?: boolean;
 }
 
 export interface SafeOwnerPasskey {

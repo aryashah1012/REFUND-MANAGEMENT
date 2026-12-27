@@ -16,6 +16,7 @@ interface PaymentCompanyPortalSelectorProps {
   selectedOfficerId: string;
   enteringRole: PaymentCompanySubRole | null;
   errorMessage?: string | null;
+  isDemoMode?: boolean;
   onChangePaymentCompanyId: (companyId: string) => void;
   onChangeOfficerId: (officerId: string) => void;
   onSelectRole: (role: PaymentCompanySubRole) => void;
@@ -28,6 +29,7 @@ export function PaymentCompanyPortalSelector({
   selectedOfficerId,
   enteringRole,
   errorMessage,
+  isDemoMode,
   onChangePaymentCompanyId,
   onChangeOfficerId,
   onSelectRole,
@@ -62,7 +64,7 @@ export function PaymentCompanyPortalSelector({
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200/90 px-3 py-1.5 rounded-lg">
             <FlaskConical className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-            <span>DEVELOPMENT / DEMO</span>
+            <span>{isDemoMode ? 'DEMO MODE' : 'DEVELOPMENT / DEMO'}</span>
           </span>
           <button
             type="button"
@@ -70,7 +72,7 @@ export function PaymentCompanyPortalSelector({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">All Portals</span>
+            <span className="hidden sm:inline">{isDemoMode ? 'Demo Portals' : 'All Portals'}</span>
           </button>
         </div>
       </header>
@@ -78,7 +80,9 @@ export function PaymentCompanyPortalSelector({
       <main className="flex-1 w-full max-w-[1040px] mx-auto px-5 sm:px-8 py-12 sm:py-16 flex flex-col justify-center">
         <div className="max-w-2xl mx-auto text-center space-y-3 mb-10">
           <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
-            Development-Only Role Switcher · No Login Required
+            {isDemoMode
+              ? 'Interactive Demo Sandbox · No Login Required'
+              : 'Development-Only Role Switcher · No Login Required'}
           </p>
           <h1
             className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900"
@@ -87,7 +91,9 @@ export function PaymentCompanyPortalSelector({
             Payment Company Workspace
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Choose which Payment Company portal to open. Both portals connect directly to the shared central refund database with zero duplicate records.
+            {isDemoMode
+              ? 'Choose which Payment Company portal to explore. Both portals operate on the same isolated demo refund dataset.'
+              : 'Choose which Payment Company portal to open. Both portals connect directly to the shared central refund database with zero duplicate records.'}
           </p>
         </div>
 
@@ -198,7 +204,7 @@ export function PaymentCompanyPortalSelector({
                   htmlFor="pc-selector-officer"
                   className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500"
                 >
-                  Development Officer Profile
+                  {isDemoMode ? 'Demo Officer Profile' : 'Development Officer Profile'}
                 </label>
                 <select
                   id="pc-selector-officer"
@@ -235,8 +241,12 @@ export function PaymentCompanyPortalSelector({
 
         <div className="mt-8 rounded-xl bg-amber-50/80 border border-amber-200/80 px-5 py-3.5 text-center max-w-3xl mx-auto">
           <p className="text-xs text-amber-900 leading-relaxed">
-            <strong className="font-semibold">DEVELOPMENT / DEMO:</strong>{' '}
-            This selector is development-only functionality without login, email, password, or OTP.
+            <strong className="font-semibold">
+              {isDemoMode ? 'DEMO MODE:' : 'DEVELOPMENT / DEMO:'}
+            </strong>{' '}
+            {isDemoMode
+              ? 'All actions stay inside the isolated demo sandbox and never modify real customer records, trigger real payouts, or send real emails.'
+              : 'This selector is development-only functionality without login, email, password, or OTP.'}{' '}
             Role separation is enforced by the server — Managers cannot submit cases to banks, and Supporting Officers cannot assign cases or override bank outcomes.
           </p>
         </div>
