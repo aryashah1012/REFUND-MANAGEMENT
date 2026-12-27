@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Calendar, Search, X } from 'lucide-react';
-import type { RefundRecord, RefundStatus } from '../../types/refund';
+import type { RefundRecord } from '../../types/refund';
+import { deriveOverallRefundStatus } from '../../services/refundRepository';
 import { RefundTable } from '../common/RefundTable';
 
 interface RefundListViewProps {
@@ -12,13 +13,34 @@ interface RefundListViewProps {
   onSelectCase: (record: RefundRecord) => void;
 }
 
-const STATUS_TABS: { key: RefundStatus | 'all'; label: string }[] = [
+type StoreTabKey =
+  | 'all'
+  | 'under_bank_review'
+  | 'action_required'
+  | 'processing'
+  | 'failed'
+  | 'completed'
+  | 'rejected';
+
+const STATUS_TABS: { key: StoreTabKey; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'pending_review', label: 'Pending Review' },
-  { key: 'pending_info', label: 'Pending Info' },
+  { key: 'under_bank_review', label: 'Under Bank Review' },
+  { key: 'action_required', label: 'Action Required' },
   { key: 'processing', label: 'Processing' },
+  { key: 'failed', label: 'Failed' },
   { key: 'completed', label: 'Completed' },
+  { key: 'rejected', label: 'Rejected' },
 ];
+
+function mapRecordToStoreTab(record: RefundRecord): StoreTabKey {
+  const key = deriveOverallRefundStatus(record).key;
+  if (key === 'rejected') return 'rejected';
+  if (key === 'completed') return 'completed';
+  if (key === 'failed') return 'failed';
+  if (key === 'action_required') return 'action_required';
+  if (key === 'pending_review' || key === 'under_bank_review') return 'under_bank_review';
+  return 'processing'; // approved_awaiting_initiation | processing | delayed
+}
 
 function extractDateKey(isoString: string): string {
   const date = new Date(isoString);
@@ -38,7 +60,7 @@ export function RefundListView({
   onSelectCase,
 }: RefundListViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<RefundStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<StoreTabKey>('all');
   const [submissionDateFilter, setSubmissionDateFilter] = useState('');
 
   const hasActiveFilters =
@@ -49,7 +71,8 @@ export function RefundListView({
   const counts = useMemo(() => {
     const map: Record<string, number> = { all: records.length };
     for (const r of records) {
-      map[r.status] = (map[r.status] ?? 0) + 1;
+      const tab = mapRecordToStoreTab(r);
+      map[tab] = (map[tab] ?? 0) + 1;
     }
     return map;
   }, [records]);
@@ -57,7 +80,7 @@ export function RefundListView({
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return records.filter((r) => {
-      if (showStatusTabs && statusFilter !== 'all' && r.status !== statusFilter) {
+      if (showStatusTabs && statusFilter !== 'all' && mapRecordToStoreTab(r) !== statusFilter) {
         return false;
       }
       if (submissionDateFilter) {

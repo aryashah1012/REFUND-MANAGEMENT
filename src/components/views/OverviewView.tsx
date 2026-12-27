@@ -4,6 +4,7 @@ import {
   Clock,
   Layers,
   RefreshCw,
+  XCircle,
 } from 'lucide-react';
 import type {
   RefundRecord,
@@ -59,11 +60,20 @@ export function OverviewView({
     {
       label: 'Completed refunds',
       value: metrics.completedRefunds,
-      sublabel: 'Settled and closed cases',
+      sublabel: 'Credited and closed cases',
       icon: CheckCircle2,
       topAccent: 'from-teal-500 to-emerald-500',
       iconWrap: 'bg-teal-50 text-teal-600 ring-1 ring-teal-100',
       valueColor: 'text-teal-950',
+    },
+    {
+      label: 'Rejected refunds',
+      value: metrics.rejectedRefunds,
+      sublabel: 'Rejected by Bank Operations',
+      icon: XCircle,
+      topAccent: 'from-rose-500 to-red-600',
+      iconWrap: 'bg-rose-50 text-rose-600 ring-1 ring-rose-100',
+      valueColor: 'text-rose-950',
     },
   ];
 
@@ -86,7 +96,7 @@ export function OverviewView({
 
       <section
         aria-label="Refund statistics"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5"
       >
         {statCards.map((card) => {
           const Icon = card.icon;

@@ -1,8 +1,12 @@
-import { BANK_REVIEW_LABELS } from '../../services/refundRepository';
-import type { BankReviewStatus } from '../../types/refund';
+import {
+  BANK_REVIEW_LABELS,
+  deriveBankDecisionDisplay,
+} from '../../services/refundRepository';
+import type { BankReviewStatus, RefundRecord } from '../../types/refund';
 
 interface BankReviewBadgeProps {
-  status: BankReviewStatus;
+  status?: BankReviewStatus;
+  record?: RefundRecord;
 }
 
 const BANK_BADGE_STYLES: Record<
@@ -35,8 +39,23 @@ const BANK_BADGE_STYLES: Record<
   },
 };
 
-export function BankReviewBadge({ status }: BankReviewBadgeProps) {
-  const style = BANK_BADGE_STYLES[status];
+export function BankReviewBadge({ status, record }: BankReviewBadgeProps) {
+  if (record) {
+    const derived = deriveBankDecisionDisplay(record);
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium whitespace-nowrap ${derived.container}`}
+      >
+        <span
+          aria-hidden="true"
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${derived.dot}`}
+        />
+        <span>{derived.label}</span>
+      </span>
+    );
+  }
+  const safeStatus = status ?? 'not_forwarded';
+  const style = BANK_BADGE_STYLES[safeStatus];
   return (
     <span
       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium whitespace-nowrap ${style.container}`}
@@ -45,7 +64,7 @@ export function BankReviewBadge({ status }: BankReviewBadgeProps) {
         aria-hidden="true"
         className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`}
       />
-      <span>{BANK_REVIEW_LABELS[status]}</span>
+      <span>{BANK_REVIEW_LABELS[safeStatus]}</span>
     </span>
   );
 }

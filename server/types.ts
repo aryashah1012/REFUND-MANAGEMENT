@@ -101,6 +101,9 @@ export interface SafeUserProfile {
   storeCity?: string;
   paymentCompanyId?: string;
   paymentCompanyName?: string;
+  paymentCompanyRole?: 'manager' | 'officer';
+  officerId?: string;
+  officerName?: string;
   desk?: string;
   bankId?: string;
   bankInstitution?: string;
@@ -120,6 +123,9 @@ export interface ServerSession {
   activeStoreId?: string;
   activePaymentCompanyId?: string;
   activeBankId?: string;
+  paymentCompanyRole?: 'manager' | 'officer';
+  officerId?: string;
+  officerName?: string;
 }
 
 export interface OtpRecord {

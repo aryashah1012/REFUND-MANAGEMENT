@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
 import type { RefundRecord } from '../../types/refund';
-import { formatCurrency, formatDate } from '../../services/refundRepository';
+import {
+  formatCurrency,
+  formatDate,
+  getEffectiveCreditStatus,
+} from '../../services/refundRepository';
 import { getPaymentCompanyById } from '../../data/entities';
 import { BankReviewBadge } from '../common/BankReviewBadge';
 import { CreditStatusBadge } from '../common/CreditStatusBadge';
@@ -72,7 +76,7 @@ export function BankQueueView({
                 <th className="py-3 px-4">Refund (INR)</th>
                 <th className="py-3 px-4">Bank Decision</th>
                 <th className="py-3 px-4">Response Code</th>
-                <th className="py-3 px-4">Credit Status</th>
+                <th className="py-3 px-4">Credit Stage</th>
                 <th className="py-3 px-4">Updated</th>
                 <th className="py-3 px-6 text-right">Action</th>
               </tr>
@@ -109,7 +113,7 @@ export function BankQueueView({
                     {rec.bankTracking?.bankResponseCode ?? '—'}
                   </td>
                   <td className="py-3.5 px-4 whitespace-nowrap">
-                    <CreditStatusBadge status={rec.creditTracking?.status ?? 'awaiting_initiation'} />
+                    <CreditStatusBadge status={getEffectiveCreditStatus(rec)} />
                   </td>
                   <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap">
                     {formatDate(rec.lastUpdated)}

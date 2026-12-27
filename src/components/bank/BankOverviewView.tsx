@@ -1,6 +1,10 @@
 import { ArrowRight, CheckCircle2, ClipboardCheck, Clock, WalletCards } from 'lucide-react';
 import type { RefundRecord } from '../../types/refund';
-import { formatCurrency, formatDate } from '../../services/refundRepository';
+import {
+  formatCurrency,
+  formatDate,
+  getEffectiveCreditStatus,
+} from '../../services/refundRepository';
 import { getCompaniesForBank, getPaymentCompanyById } from '../../data/entities';
 import { BankReviewBadge } from '../common/BankReviewBadge';
 import { CreditStatusBadge } from '../common/CreditStatusBadge';
@@ -176,7 +180,7 @@ export function BankOverviewView({
                     <BankReviewBadge status={rec.bankTracking?.bankReviewStatus ?? 'not_forwarded'} />
                   </td>
                   <td className="py-3.5 px-6">
-                    <CreditStatusBadge status={rec.creditTracking?.status ?? 'awaiting_initiation'} />
+                    <CreditStatusBadge status={getEffectiveCreditStatus(rec)} />
                   </td>
                 </tr>
               ))}

@@ -704,7 +704,7 @@ export const MOCK_REFUND_RECORDS: RefundRecord[] = [
     reasonSummary: 'Partial line-item cancellation requested prior to backorder shipment.',
     submissionDate: '2026-12-19T17:05:00Z',
     lastUpdated: '2026-12-20T11:30:00Z',
-    status: 'processing',
+    status: 'rejected',
     assignedSupportOfficer: 'Siddharth Verma',
     flagged: true,
     flagReason: 'Verify bank rejection code before communicating resolution to store.',
@@ -721,16 +721,17 @@ export const MOCK_REFUND_RECORDS: RefundRecord[] = [
       decisionStatus: 'rejected',
       rejectionReason: 'Illustrative test rejection: beneficiary rail mismatch reported by clearing partner.',
       bankResponseCode: 'TEST-REJ-412',
+      rejectionTimestamp: '2026-12-20T10:45:00Z',
+      responseTimestamp: '2026-12-20T10:45:00Z',
     },
     initiationTracking: {
       isSimulatedTestData: true,
       initiated: false,
-      initiationStatus: 'failed',
+      initiationStatus: 'not_applicable',
     },
     creditTracking: {
       isSimulatedTestData: true,
-      status: 'credit_failed',
-      delayOrFailureNote: 'Illustrative test failure: original settlement rail declined credit; manual Bank Ops review required.',
+      status: 'not_applicable',
     },
     timeline: [
       {

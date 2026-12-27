@@ -23,6 +23,9 @@ import {
   formatDate,
   formatDateTime,
   formatFileSize,
+  getBankResponseTimestamp,
+  getEffectiveCreditStatus,
+  isBankRejected,
 } from '../../services/refundRepository';
 import { getBankById, getPaymentCompanyById } from '../../data/entities';
 import { BankReviewBadge } from '../common/BankReviewBadge';
@@ -108,6 +111,10 @@ export function BankCaseDrawer({
   const bank = record.bankTracking;
   const init = record.initiationTracking;
   const credit = record.creditTracking;
+  const rejected = isBankRejected(record);
+  const credited = credit?.status === 'credited';
+  const effectiveCreditStatus = getEffectiveCreditStatus(record);
+  const responseTimestamp = getBankResponseTimestamp(record);
   const forwardedDocs = (record.supportingDocuments ?? []).filter((d) => d.forwardedToBank);
 
   const runAction = async (
@@ -133,8 +140,10 @@ export function BankCaseDrawer({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm font-bold text-teal-700">{record.caseId}</span>
+              <span className="text-[11px] font-medium text-slate-500">Bank Decision:</span>
               <BankReviewBadge status={bank?.bankReviewStatus ?? 'not_forwarded'} />
-              <CreditStatusBadge status={credit?.status ?? 'awaiting_initiation'} />
+              <span className="text-[11px] font-medium text-slate-500">Credit Stage:</span>
+              <CreditStatusBadge status={effectiveCreditStatus} />
             </div>
             <p className="text-xs text-slate-500 mt-1">
               Store: {record.storeBranchName} ({record.storeBranchId}) · Company:{' '}
@@ -301,7 +310,7 @@ export function BankCaseDrawer({
           <div className="rounded-xl border border-slate-200 p-4 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900">Stage 1: Bank Review &amp; Decision</h3>
-              {!bank?.bankAcknowledgementTimestamp && bank?.bankReviewStatus === 'awaiting_acknowledgement' && (
+              {!rejected && !bank?.bankAcknowledgementTimestamp && bank?.bankReviewStatus === 'awaiting_acknowledgement' && (
                 <button
                   type="button"
                   disabled={busy}
@@ -318,87 +327,111 @@ export function BankCaseDrawer({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="text"
-                value={responseCode}
-                onChange={(e) => setResponseCode(e.target.value)}
-                placeholder="Illustrative code (e.g. TEST-APR-000)"
-                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
-              />
-              <input
-                type="text"
-                value={decisionReason}
-                onChange={(e) => setDecisionReason(e.target.value)}
-                placeholder="Reason (required for rejection)"
-                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
-              />
-            </div>
+            {rejected ? (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-900 space-y-1">
+                <p className="font-semibold">
+                  Bank Decision: Rejected {bank?.bankResponseCode ? `· ${bank.bankResponseCode}` : ''}
+                </p>
+                <p>
+                  <strong>Rejection Reason:</strong> {bank?.rejectionReason ?? 'Not recorded'}
+                </p>
+                {responseTimestamp && (
+                  <p className="font-mono text-[11px] text-rose-700">
+                    Response Timestamp: {formatDateTime(responseTimestamp)}
+                  </p>
+                )}
+                <p className="text-[11px] text-rose-800/90 pt-1">
+                  This decision is final. The refund cannot be moved to Processing, Initiated, or Credited.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={responseCode}
+                    onChange={(e) => setResponseCode(e.target.value)}
+                    disabled={credited}
+                    placeholder="Illustrative code (e.g. TEST-APR-000)"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500 disabled:opacity-50"
+                  />
+                  <input
+                    type="text"
+                    value={decisionReason}
+                    onChange={(e) => setDecisionReason(e.target.value)}
+                    disabled={credited}
+                    placeholder="Reason (required for rejection)"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500 disabled:opacity-50"
+                  />
+                </div>
 
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  runAction(
-                    () =>
-                      onDecision(
-                        record.caseId,
-                        'approved',
-                        decisionReason,
-                        responseCode || 'TEST-APR-000'
-                      ),
-                    'Bank approval recorded. Refund initiation must be executed separately in Stage 2.'
-                  )
-                }
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl disabled:opacity-50"
-              >
-                Approve Refund (Test)
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  runAction(
-                    () =>
-                      onDecision(
-                        record.caseId,
-                        'rejected',
-                        decisionReason,
-                        responseCode || 'TEST-REJ-412'
-                      ),
-                    'Bank rejection recorded.'
-                  )
-                }
-                className="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl disabled:opacity-50"
-              >
-                Reject Refund (Test)
-              </button>
-            </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || credited || bank?.decisionStatus === 'approved'}
+                    onClick={() =>
+                      runAction(
+                        () =>
+                          onDecision(
+                            record.caseId,
+                            'approved',
+                            decisionReason,
+                            responseCode || 'TEST-APR-000'
+                          ),
+                        'Bank approval recorded. Credit Stage is Awaiting Initiation until Stage 2 is executed.'
+                      )
+                    }
+                    className="px-3.5 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl disabled:opacity-50"
+                  >
+                    Approve Refund (Test)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || credited || Boolean(init?.initiated)}
+                    onClick={() =>
+                      runAction(
+                        () =>
+                          onDecision(
+                            record.caseId,
+                            'rejected',
+                            decisionReason,
+                            responseCode || 'TEST-REJ-412'
+                          ),
+                        'Bank rejection recorded. Credit Stage set to Not Applicable.'
+                      )
+                    }
+                    className="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl disabled:opacity-50"
+                  >
+                    Reject Refund (Test)
+                  </button>
+                </div>
 
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={infoMessage}
-                onChange={(e) => setInfoMessage(e.target.value)}
-                placeholder="Request additional info from store/support..."
-                className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
-              />
-              <button
-                type="button"
-                disabled={busy || !infoMessage.trim()}
-                onClick={() =>
-                  runAction(async () => {
-                    const res = await onRequestInfo(record.caseId, infoMessage);
-                    if (res.ok) setInfoMessage('');
-                    return res;
-                  }, 'Additional information request sent to Store Staff & Support.')
-                }
-                className="px-3.5 py-2 text-xs font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-xl disabled:opacity-50 whitespace-nowrap"
-              >
-                Request Info
-              </button>
-            </div>
+                <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={infoMessage}
+                    onChange={(e) => setInfoMessage(e.target.value)}
+                    disabled={credited}
+                    placeholder="Request additional info from store/support..."
+                    className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500 disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || credited || !infoMessage.trim()}
+                    onClick={() =>
+                      runAction(async () => {
+                        const res = await onRequestInfo(record.caseId, infoMessage);
+                        if (res.ok) setInfoMessage('');
+                        return res;
+                      }, 'Additional information request sent to Store Staff & Support.')
+                    }
+                    className="px-3.5 py-2 text-xs font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-xl disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Request Info
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Stage 2: Separate Refund Initiation */}
@@ -406,7 +439,11 @@ export function BankCaseDrawer({
             <h3 className="text-sm font-bold text-slate-900">
               Stage 2: Refund Initiation (Separate from Approval)
             </h3>
-            {init?.initiated ? (
+            {rejected ? (
+              <p className="text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-xl p-3">
+                Not Applicable — refund was rejected by the bank. Refund initiation is disabled.
+              </p>
+            ) : init?.initiated ? (
               <div className="text-xs text-slate-700 bg-blue-50/60 border border-blue-100 rounded-xl p-3 space-y-1">
                 <p>
                   <strong>Initiated:</strong> {init.initiationTimestamp ? formatDateTime(init.initiationTimestamp) : 'Yes'}
@@ -424,8 +461,9 @@ export function BankCaseDrawer({
                   type="text"
                   value={initiationRef}
                   onChange={(e) => setInitiationRef(e.target.value)}
+                  disabled={bank?.decisionStatus !== 'approved'}
                   placeholder={`Refund txn ref (default TEST-RFD-${record.caseId.split('-').pop()})`}
-                  className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
+                  className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500 disabled:opacity-50"
                 />
                 <button
                   type="button"
@@ -433,7 +471,7 @@ export function BankCaseDrawer({
                   onClick={() =>
                     runAction(
                       () => onInitiate(record.caseId, initiationRef),
-                      'Refund initiated (test). Credit confirmation remains a separate step.'
+                      'Refund initiated. Credit Stage is now Processing until credit is confirmed.'
                     )
                   }
                   className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl disabled:opacity-50 whitespace-nowrap"
@@ -442,7 +480,7 @@ export function BankCaseDrawer({
                 </button>
               </div>
             )}
-            {bank?.decisionStatus !== 'approved' && !init?.initiated && (
+            {!rejected && bank?.decisionStatus !== 'approved' && !init?.initiated && (
               <p className="text-[11px] text-slate-500">
                 Requires Stage 1 bank approval before initiation is enabled.
               </p>
@@ -452,50 +490,75 @@ export function BankCaseDrawer({
           {/* Stage 3: Original Payment Source Credit Confirmation */}
           <div className="rounded-xl border border-slate-200 p-4 space-y-3">
             <h3 className="text-sm font-bold text-slate-900">
-              Stage 3: Original Payment Source Credit Status
+              Stage 3: Credit Stage &amp; Confirmation
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <select
-                value={creditChoice}
-                onChange={(e) =>
-                  setCreditChoice(
-                    e.target.value as 'awaiting_credit_confirmation' | 'credited' | 'credit_failed'
-                  )
-                }
-                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
-              >
-                <option value="awaiting_credit_confirmation">Awaiting Credit Confirmation</option>
-                <option value="credited">Credited to Original Source</option>
-                <option value="credit_failed">Credit Failed</option>
-              </select>
-              <input
-                type="text"
-                value={creditRef}
-                onChange={(e) => setCreditRef(e.target.value)}
-                placeholder="Provider confirmation ref (e.g. TEST-CRD-9001)"
-                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
-              />
-            </div>
-            <input
-              type="text"
-              value={creditNote}
-              onChange={(e) => setCreditNote(e.target.value)}
-              placeholder="Optional delay / failure note (required for Credit Failed)"
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
-            />
-            <button
-              type="button"
-              disabled={busy || !init?.initiated}
-              onClick={() =>
-                runAction(
-                  () => onUpdateCreditStatus(record.caseId, creditChoice, creditRef, creditNote),
-                  'Original payment source credit status updated.'
-                )
-              }
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50"
-            >
-              Update Credit Status
-            </button>
+            {rejected ? (
+              <p className="text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-xl p-3">
+                Credit Stage: <strong>Not Applicable</strong>. Rejected refunds cannot be processed or marked Credited.
+              </p>
+            ) : (
+              <>
+                {credited && (
+                  <div className="text-xs text-teal-900 bg-teal-50 border border-teal-200 rounded-xl p-3 space-y-1">
+                    <p>
+                      <strong>Credit Stage:</strong> Credited
+                    </p>
+                    <p>
+                      <strong>Credited Amount:</strong>{' '}
+                      <span className="font-mono font-semibold">
+                        {formatCurrency(credit?.creditedAmount ?? record.refundAmount, record.currency)}
+                      </span>
+                    </p>
+                    <p>
+                      <strong>Confirmation Ref:</strong>{' '}
+                      <span className="font-mono">{credit?.paymentProviderConfirmationRef ?? '—'}</span>
+                    </p>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <select
+                    value={creditChoice}
+                    onChange={(e) =>
+                      setCreditChoice(
+                        e.target.value as 'awaiting_credit_confirmation' | 'credited' | 'credit_failed'
+                      )
+                    }
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
+                  >
+                    <option value="awaiting_credit_confirmation">Awaiting Credit Confirmation</option>
+                    <option value="credited">Credited</option>
+                    <option value="credit_failed">Credit Failed</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={creditRef}
+                    onChange={(e) => setCreditRef(e.target.value)}
+                    placeholder="Provider confirmation ref (e.g. TEST-CRD-9001)"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={creditNote}
+                  onChange={(e) => setCreditNote(e.target.value)}
+                  placeholder="Optional delay / failure note (required for Credit Failed)"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-teal-500"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !init?.initiated}
+                  onClick={() =>
+                    runAction(
+                      () => onUpdateCreditStatus(record.caseId, creditChoice, creditRef, creditNote),
+                      'Credit stage updated.'
+                    )
+                  }
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50"
+                >
+                  Update Credit Status
+                </button>
+              </>
+            )}
           </div>
 
           {/* Audit Timeline */}

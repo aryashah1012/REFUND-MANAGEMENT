@@ -15,6 +15,7 @@ import {
   CREDIT_STATUS_LABELS,
   formatCurrency,
   formatDate,
+  getEffectiveCreditStatus,
 } from '../../services/refundRepository';
 import { StatusIndicator } from '../common/StatusIndicator';
 import { CreditStatusBadge } from '../common/CreditStatusBadge';
@@ -26,6 +27,7 @@ interface SupportOverviewViewProps {
 }
 
 const CREDIT_ORDER: CreditTrackingStatus[] = [
+  'not_applicable',
   'awaiting_initiation',
   'refund_initiated',
   'awaiting_credit_confirmation',
@@ -34,6 +36,7 @@ const CREDIT_ORDER: CreditTrackingStatus[] = [
 ];
 
 const CREDIT_BAR_COLORS: Record<CreditTrackingStatus, string> = {
+  not_applicable: 'bg-rose-300',
   awaiting_initiation: 'bg-slate-400',
   refund_initiated: 'bg-blue-500',
   awaiting_credit_confirmation: 'bg-indigo-600',
@@ -168,7 +171,7 @@ export function SupportOverviewView({
           <div className="mt-5 space-y-4 flex-1">
             {CREDIT_ORDER.map((status) => {
               const count = records.filter(
-                (r) => (r.creditTracking?.status ?? 'awaiting_initiation') === status
+                (r) => getEffectiveCreditStatus(r) === status
               ).length;
               const pct = totalCases > 0 ? (count / totalCases) * 100 : 0;
               return (
@@ -249,7 +252,7 @@ export function SupportOverviewView({
                     </td>
                     <td className="py-3.5 px-5 whitespace-nowrap">
                       <CreditStatusBadge
-                        status={record.creditTracking?.status ?? 'awaiting_initiation'}
+                        status={getEffectiveCreditStatus(record)}
                       />
                     </td>
                   </tr>

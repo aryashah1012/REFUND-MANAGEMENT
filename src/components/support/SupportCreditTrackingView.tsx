@@ -5,6 +5,8 @@ import {
   CREDIT_STATUS_LABELS,
   formatCurrency,
   formatDateTime,
+  getEffectiveCreditStatus,
+  isBankRejected,
 } from '../../services/refundRepository';
 import { CreditStatusBadge } from '../common/CreditStatusBadge';
 
@@ -15,6 +17,7 @@ interface SupportCreditTrackingViewProps {
 
 const CREDIT_TABS: (CreditTrackingStatus | 'all')[] = [
   'all',
+  'not_applicable',
   'awaiting_initiation',
   'refund_initiated',
   'awaiting_credit_confirmation',
@@ -31,7 +34,7 @@ export function SupportCreditTrackingView({
   const filtered = useMemo(() => {
     if (filter === 'all') return records;
     return records.filter(
-      (r) => (r.creditTracking?.status ?? 'awaiting_initiation') === filter
+      (r) => getEffectiveCreditStatus(r) === filter
     );
   }, [records, filter]);
 
@@ -64,7 +67,7 @@ export function SupportCreditTrackingView({
             key === 'all'
               ? records.length
               : records.filter(
-                  (r) => (r.creditTracking?.status ?? 'awaiting_initiation') === key
+                  (r) => getEffectiveCreditStatus(r) === key
                 ).length;
           return (
             <button
@@ -108,6 +111,8 @@ export function SupportCreditTrackingView({
               {filtered.map((record) => {
                 const init = record.initiationTracking;
                 const credit = record.creditTracking;
+                const rejected = isBankRejected(record);
+                const creditStatus = getEffectiveCreditStatus(record);
                 return (
                   <tr
                     key={record.caseId}
@@ -126,7 +131,9 @@ export function SupportCreditTrackingView({
                       {formatCurrency(record.refundAmount, record.currency)}
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
-                      {init?.initiated ? (
+                      {rejected ? (
+                        <span className="text-slate-500 font-medium">Not Applicable</span>
+                      ) : init?.initiated ? (
                         <span className="text-blue-700 font-medium">Initiated (Test)</span>
                       ) : init?.initiationStatus === 'failed' ? (
                         <span className="text-rose-700 font-medium">Failed (Test)</span>
@@ -135,7 +142,9 @@ export function SupportCreditTrackingView({
                       )}
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
-                      {init?.initiated ? (
+                      {rejected ? (
+                        <span className="text-slate-400">Not Applicable</span>
+                      ) : init?.initiated ? (
                         <div>
                           <p className="font-mono text-slate-800">
                             {init.refundTransactionReference ?? '—'}
@@ -151,12 +160,12 @@ export function SupportCreditTrackingView({
                       )}
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
-                      <CreditStatusBadge
-                        status={credit?.status ?? 'awaiting_initiation'}
-                      />
+                      <CreditStatusBadge status={creditStatus} />
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
-                      {credit?.status === 'credited' ? (
+                      {rejected ? (
+                        <span className="text-slate-400">Not Applicable</span>
+                      ) : credit?.status === 'credited' ? (
                         <div>
                           <p className="font-mono font-medium text-teal-800">
                             {credit.paymentProviderConfirmationRef ?? '—'}

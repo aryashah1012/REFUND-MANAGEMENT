@@ -4,6 +4,8 @@ import type {
   CreateRefundInput,
   CreditTrackingStatus,
   DocumentCategory,
+  DocumentVerificationStatus,
+  FinalOutcomeStatus,
   PaymentRail,
   RefundDocumentRef,
   RefundRecord,
@@ -271,13 +273,17 @@ export const refundApi = {
     return res.data;
   },
 
-  // PaySorter Support actions
-  async assignOfficer(caseId: string, officerName: string): Promise<RepositoryResult<RefundRecord>> {
+  // PaySorter Manager & Supporting Officer actions
+  async assignOfficer(
+    caseId: string,
+    officerName: string,
+    officerId?: string
+  ): Promise<RepositoryResult<RefundRecord>> {
     const res = await apiRequest<RepositoryResult<RefundRecord>>(
       `/api/refunds/${encodeURIComponent(caseId)}/assign`,
       {
         method: 'POST',
-        body: JSON.stringify({ officerName }),
+        body: JSON.stringify({ officerName, officerId }),
       }
     );
     if (res.data.ok) upsertCache(res.data.data);
@@ -327,25 +333,93 @@ export const refundApi = {
   async verifyDocument(
     caseId: string,
     documentId: string,
-    verified: boolean
+    verified: boolean,
+    verificationStatus?: DocumentVerificationStatus,
+    verificationNote?: string
   ): Promise<RepositoryResult<RefundRecord>> {
     const res = await apiRequest<RepositoryResult<RefundRecord>>(
       `/api/refunds/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/verify`,
       {
         method: 'POST',
-        body: JSON.stringify({ verified }),
+        body: JSON.stringify({ verified, verificationStatus, verificationNote }),
       }
     );
     if (res.data.ok) upsertCache(res.data.data);
     return res.data;
   },
 
-  async forwardToBank(caseId: string, docIds: string[]): Promise<RepositoryResult<RefundRecord>> {
+  async forwardToBank(
+    caseId: string,
+    docIds: string[],
+    bankId?: string
+  ): Promise<RepositoryResult<RefundRecord>> {
     const res = await apiRequest<RepositoryResult<RefundRecord>>(
       `/api/refunds/${encodeURIComponent(caseId)}/forward-to-bank`,
       {
         method: 'POST',
-        body: JSON.stringify({ docIds }),
+        body: JSON.stringify({ docIds, bankId }),
+      }
+    );
+    if (res.data.ok) upsertCache(res.data.data);
+    return res.data;
+  },
+
+  async addOfficerTrackingNote(
+    caseId: string,
+    note: string
+  ): Promise<RepositoryResult<RefundRecord>> {
+    const res = await apiRequest<RepositoryResult<RefundRecord>>(
+      `/api/refunds/${encodeURIComponent(caseId)}/officer/tracking-note`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ note }),
+      }
+    );
+    if (res.data.ok) upsertCache(res.data.data);
+    return res.data;
+  },
+
+  async submitForManagerVerification(
+    caseId: string,
+    summaryOfWork: string
+  ): Promise<RepositoryResult<RefundRecord>> {
+    const res = await apiRequest<RepositoryResult<RefundRecord>>(
+      `/api/refunds/${encodeURIComponent(caseId)}/officer/submit-verification`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ summaryOfWork }),
+      }
+    );
+    if (res.data.ok) upsertCache(res.data.data);
+    return res.data;
+  },
+
+  async managerVerifyOutcome(
+    caseId: string,
+    outcome: FinalOutcomeStatus,
+    notes: string
+  ): Promise<RepositoryResult<RefundRecord>> {
+    const res = await apiRequest<RepositoryResult<RefundRecord>>(
+      `/api/refunds/${encodeURIComponent(caseId)}/manager/verify`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ outcome, notes }),
+      }
+    );
+    if (res.data.ok) upsertCache(res.data.data);
+    return res.data;
+  },
+
+  async managerCommunicateFinal(
+    caseId: string,
+    outcomeStatus: FinalOutcomeStatus,
+    message: string
+  ): Promise<RepositoryResult<RefundRecord>> {
+    const res = await apiRequest<RepositoryResult<RefundRecord>>(
+      `/api/refunds/${encodeURIComponent(caseId)}/manager/communicate-final`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ outcomeStatus, message }),
       }
     );
     if (res.data.ok) upsertCache(res.data.data);
@@ -444,18 +518,313 @@ export const refundRepository = {
   findByTransactionId: (txnId: string) => refundApi.findCachedByTransactionId(txnId),
 };
 
+export type OverallRefundStatusKey =
+  | 'pending_review'
+  | 'under_bank_review'
+  | 'action_required'
+  | 'approved_awaiting_initiation'
+  | 'processing'
+  | 'delayed'
+  | 'failed'
+  | 'completed'
+  | 'rejected';
+
+export type BankDecisionDisplayKey =
+  | 'not_forwarded'
+  | 'pending_review'
+  | 'info_requested'
+  | 'approved'
+  | 'rejected';
+
+export type CreditStageDisplayKey =
+  | 'not_started'
+  | 'awaiting_initiation'
+  | 'processing'
+  | 'delayed'
+  | 'failed'
+  | 'credited'
+  | 'not_applicable_rejected';
+
+export interface DerivedStatusDisplay<K extends string = string> {
+  key: K;
+  label: string;
+  container: string;
+  dot: string;
+}
+
+export function isBankRejected(record: RefundRecord): boolean {
+  return (
+    record.bankTracking?.decisionStatus === 'rejected' ||
+    record.bankTracking?.bankReviewStatus === 'rejected'
+  );
+}
+
+export function isBankApproved(record: RefundRecord): boolean {
+  if (isBankRejected(record)) return false;
+  return (
+    record.bankTracking?.decisionStatus === 'approved' ||
+    record.bankTracking?.bankReviewStatus === 'approved'
+  );
+}
+
+export function isCreditConfirmed(record: RefundRecord): boolean {
+  if (isBankRejected(record)) return false;
+  return record.creditTracking?.status === 'credited';
+}
+
+export function isInitiationOrCreditFailed(record: RefundRecord): boolean {
+  if (isBankRejected(record) || isCreditConfirmed(record)) return false;
+  return (
+    record.initiationTracking?.initiationStatus === 'failed' ||
+    record.creditTracking?.status === 'credit_failed'
+  );
+}
+
+export function isDelayedRefund(record: RefundRecord): boolean {
+  if (
+    isBankRejected(record) ||
+    isCreditConfirmed(record) ||
+    isInitiationOrCreditFailed(record)
+  ) {
+    return false;
+  }
+  return (
+    record.managerVerification?.verificationOutcome === 'delayed' ||
+    record.finalStoreCommunication?.outcomeStatus === 'delayed'
+  );
+}
+
+export function isRefundInitiated(record: RefundRecord): boolean {
+  if (isBankRejected(record)) return false;
+  return Boolean(
+    record.initiationTracking?.initiated ||
+      record.initiationTracking?.initiationStatus === 'initiated' ||
+      record.creditTracking?.status === 'refund_initiated' ||
+      record.creditTracking?.status === 'awaiting_credit_confirmation'
+  );
+}
+
+export function deriveBankDecisionDisplay(
+  record: RefundRecord
+): DerivedStatusDisplay<BankDecisionDisplayKey> {
+  if (isBankRejected(record)) {
+    return {
+      key: 'rejected',
+      label: 'Rejected',
+      container: 'bg-rose-50 text-rose-700 border-rose-200/90',
+      dot: 'bg-rose-500',
+    };
+  }
+  if (isBankApproved(record)) {
+    return {
+      key: 'approved',
+      label: 'Approved',
+      container: 'bg-teal-50 text-teal-800 border-teal-200/90',
+      dot: 'bg-teal-500',
+    };
+  }
+  const br = record.bankTracking?.bankReviewStatus ?? 'not_forwarded';
+  if (br === 'additional_info_requested') {
+    return {
+      key: 'info_requested',
+      label: 'Info Requested by Bank',
+      container: 'bg-violet-50 text-violet-700 border-violet-200/90',
+      dot: 'bg-violet-500',
+    };
+  }
+  if (br === 'awaiting_acknowledgement' || br === 'under_review') {
+    return {
+      key: 'pending_review',
+      label: 'Pending Review',
+      container: 'bg-blue-50 text-blue-700 border-blue-200/90',
+      dot: 'bg-blue-500',
+    };
+  }
+  return {
+    key: 'not_forwarded',
+    label: 'Pending Review',
+    container: 'bg-slate-50 text-slate-600 border-slate-200',
+    dot: 'bg-slate-400',
+  };
+}
+
+export function deriveOverallRefundStatus(
+  record: RefundRecord
+): DerivedStatusDisplay<OverallRefundStatusKey> {
+  // Case 3: Bank rejects refund — ALWAYS takes highest precedence.
+  if (isBankRejected(record)) {
+    return {
+      key: 'rejected',
+      label: 'Rejected',
+      container: 'bg-rose-50 text-rose-700 border-rose-200/90',
+      dot: 'bg-rose-500',
+    };
+  }
+  // Case 5: Bank confirms successful credit.
+  if (isCreditConfirmed(record)) {
+    return {
+      key: 'completed',
+      label: 'Completed',
+      container: 'bg-teal-50 text-teal-800 border-teal-200/90',
+      dot: 'bg-teal-500',
+    };
+  }
+  // Case 6: Refund initiation or credit fails.
+  if (isInitiationOrCreditFailed(record)) {
+    return {
+      key: 'failed',
+      label: 'Failed',
+      container: 'bg-rose-50 text-rose-700 border-rose-200/90',
+      dot: 'bg-rose-500',
+    };
+  }
+  // Case 7: Refund is delayed.
+  if (isDelayedRefund(record)) {
+    return {
+      key: 'delayed',
+      label: 'Delayed',
+      container: 'bg-amber-50 text-amber-800 border-amber-200/90',
+      dot: 'bg-amber-500',
+    };
+  }
+  // Case 4: Refund successfully initiated.
+  if (isRefundInitiated(record)) {
+    return {
+      key: 'processing',
+      label: 'Processing',
+      container: 'bg-indigo-50 text-indigo-700 border-indigo-200/90',
+      dot: 'bg-indigo-500',
+    };
+  }
+  // Case 2: Bank approves refund (awaiting separate initiation).
+  if (isBankApproved(record)) {
+    return {
+      key: 'approved_awaiting_initiation',
+      label: 'Approved / Awaiting Initiation',
+      container: 'bg-teal-50 text-teal-700 border-teal-200/90',
+      dot: 'bg-teal-500',
+    };
+  }
+  // Case 8: Additional information requested by bank (or support awaiting store info).
+  if (
+    record.bankTracking?.bankReviewStatus === 'additional_info_requested' ||
+    record.status === 'pending_info'
+  ) {
+    return {
+      key: 'action_required',
+      label: 'Action Required / Awaiting Information',
+      container: 'bg-violet-50 text-violet-700 border-violet-200/90',
+      dot: 'bg-violet-500',
+    };
+  }
+  // Case 1: Refund forwarded and awaiting bank decision.
+  const br = record.bankTracking?.bankReviewStatus ?? 'not_forwarded';
+  if (br === 'awaiting_acknowledgement' || br === 'under_review') {
+    return {
+      key: 'under_bank_review',
+      label: 'Processing / Under Bank Review',
+      container: 'bg-indigo-50 text-indigo-700 border-indigo-200/90',
+      dot: 'bg-indigo-500',
+    };
+  }
+  // Initial intake awaiting forwarding / bank decision.
+  return {
+    key: 'pending_review',
+    label: 'Processing / Under Bank Review',
+    container: 'bg-amber-50 text-amber-800 border-amber-200/90',
+    dot: 'bg-amber-500',
+  };
+}
+
+export function deriveCreditStageDisplay(
+  record: RefundRecord
+): DerivedStatusDisplay<CreditStageDisplayKey> {
+  // Case 3: Bank rejects refund.
+  if (isBankRejected(record)) {
+    return {
+      key: 'not_applicable_rejected',
+      label: 'Not Applicable – Bank Rejected',
+      container: 'bg-slate-100 text-slate-600 border-slate-300/80',
+      dot: 'bg-slate-400',
+    };
+  }
+  // Case 5: Bank confirms credit.
+  if (isCreditConfirmed(record)) {
+    return {
+      key: 'credited',
+      label: 'Credited',
+      container: 'bg-teal-50 text-teal-800 border-teal-200/90',
+      dot: 'bg-teal-500',
+    };
+  }
+  // Case 6: Initiation or credit failed.
+  if (isInitiationOrCreditFailed(record)) {
+    return {
+      key: 'failed',
+      label: 'Failed',
+      container: 'bg-rose-50 text-rose-700 border-rose-200/90',
+      dot: 'bg-rose-500',
+    };
+  }
+  // Case 7: Delayed.
+  if (isDelayedRefund(record)) {
+    return {
+      key: 'delayed',
+      label: 'Delayed',
+      container: 'bg-amber-50 text-amber-800 border-amber-200/90',
+      dot: 'bg-amber-500',
+    };
+  }
+  // Case 4: Refund initiated.
+  if (isRefundInitiated(record)) {
+    return {
+      key: 'processing',
+      label: 'Processing',
+      container: 'bg-indigo-50 text-indigo-700 border-indigo-200/90',
+      dot: 'bg-indigo-500',
+    };
+  }
+  // Case 2: Approved, awaiting initiation.
+  if (isBankApproved(record)) {
+    return {
+      key: 'awaiting_initiation',
+      label: 'Awaiting Initiation',
+      container: 'bg-blue-50 text-blue-700 border-blue-200/90',
+      dot: 'bg-blue-500',
+    };
+  }
+  // Case 1 & Case 8: Awaiting bank decision or additional info requested.
+  return {
+    key: 'not_started',
+    label: 'Not Started',
+    container: 'bg-slate-50 text-slate-600 border-slate-200',
+    dot: 'bg-slate-400',
+  };
+}
+
 export function computeRefundMetrics(records: RefundRecord[]): RefundSummaryMetrics {
   let pendingRequests = 0;
   let processingRequests = 0;
   let completedRefunds = 0;
+  let rejectedRefunds = 0;
+  let failedRefunds = 0;
+  let delayedRefunds = 0;
 
   for (const record of records) {
-    if (record.status === 'pending_review' || record.status === 'pending_info') {
-      pendingRequests += 1;
-    } else if (record.status === 'processing') {
-      processingRequests += 1;
-    } else if (record.status === 'completed') {
+    const overall = deriveOverallRefundStatus(record).key;
+    if (overall === 'rejected') {
+      rejectedRefunds += 1;
+    } else if (overall === 'completed') {
       completedRefunds += 1;
+    } else if (overall === 'failed') {
+      failedRefunds += 1;
+    } else if (overall === 'delayed') {
+      delayedRefunds += 1;
+      processingRequests += 1;
+    } else if (overall === 'pending_review' || overall === 'action_required') {
+      pendingRequests += 1;
+    } else {
+      processingRequests += 1;
     }
   }
 
@@ -464,14 +833,40 @@ export function computeRefundMetrics(records: RefundRecord[]): RefundSummaryMetr
     pendingRequests,
     processingRequests,
     completedRefunds,
+    rejectedRefunds,
+    failedRefunds,
+    delayedRefunds,
   };
+}
+
+export function getEffectiveCreditStatus(record: RefundRecord): CreditTrackingStatus {
+  if (isBankRejected(record)) {
+    return 'not_applicable';
+  }
+  return record.creditTracking?.status ?? 'awaiting_initiation';
+}
+
+export function getBankResponseTimestamp(record: RefundRecord): string | undefined {
+  const bt = record.bankTracking;
+  if (bt?.responseTimestamp) return bt.responseTimestamp;
+  if (bt?.rejectionTimestamp) return bt.rejectionTimestamp;
+  if (bt?.approvalTimestamp) return bt.approvalTimestamp;
+  const rejectedEvent = [...record.timeline]
+    .reverse()
+    .find((evt) => evt.actorRole === 'bank_ops' && /reject/i.test(evt.action ?? ''));
+  if (rejectedEvent) return rejectedEvent.timestamp;
+  const approvedEvent = [...record.timeline]
+    .reverse()
+    .find((evt) => evt.actorRole === 'bank_ops' && /approv/i.test(evt.action ?? ''));
+  return approvedEvent?.timestamp;
 }
 
 export const STATUS_LABELS: Record<RefundStatus, string> = {
   pending_review: 'Pending Review',
-  pending_info: 'Pending Information',
+  pending_info: 'Action Required / Awaiting Information',
   processing: 'Processing',
   completed: 'Completed',
+  rejected: 'Rejected',
 };
 
 export const STATUS_TEXT_COLORS: Record<RefundStatus, string> = {
@@ -479,6 +874,7 @@ export const STATUS_TEXT_COLORS: Record<RefundStatus, string> = {
   pending_info: 'text-violet-700',
   processing: 'text-indigo-700',
   completed: 'text-teal-700',
+  rejected: 'text-rose-700',
 };
 
 export const DOCUMENT_CATEGORY_LABELS: Record<DocumentCategory, string> = {
@@ -494,15 +890,16 @@ export const BANK_REVIEW_LABELS: Record<BankReviewStatus, string> = {
   awaiting_acknowledgement: 'Awaiting Acknowledgement',
   under_review: 'Under Bank Review',
   additional_info_requested: 'Info Requested by Bank',
-  approved: 'Approved (Test)',
-  rejected: 'Rejected (Test)',
+  approved: 'Approved',
+  rejected: 'Rejected',
 };
 
 export const CREDIT_STATUS_LABELS: Record<CreditTrackingStatus, string> = {
+  not_applicable: 'Not Applicable – Bank Rejected',
   awaiting_initiation: 'Awaiting Initiation',
-  refund_initiated: 'Refund Initiated',
+  refund_initiated: 'Processing',
   awaiting_credit_confirmation: 'Awaiting Credit Confirmation',
-  credited: 'Credited to Original Source',
+  credited: 'Credited',
   credit_failed: 'Credit Failed',
 };
 

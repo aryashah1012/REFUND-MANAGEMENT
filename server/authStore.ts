@@ -882,7 +882,18 @@ class AuthStore {
       return null;
     }
 
-    return { session, user: toSafeProfile(user) };
+    const profile = toSafeProfile(user);
+    if (session.paymentCompanyRole) {
+      profile.paymentCompanyRole = session.paymentCompanyRole;
+    }
+    if (session.officerId) {
+      profile.officerId = session.officerId;
+    }
+    if (session.officerName) {
+      profile.officerName = session.officerName;
+    }
+
+    return { session, user: profile };
   }
 
   destroySession(rawToken: string | undefined): void {
@@ -1205,6 +1216,9 @@ class AuthStore {
     storeId?: string;
     paymentCompanyId?: string;
     bankId?: string;
+    paymentCompanyRole?: 'manager' | 'officer';
+    officerId?: string;
+    officerName?: string;
   }):
     | { ok: true; user: SafeUserProfile; rawToken: string; expiresAt: number }
     | { ok: false; status: number; message: string } {
@@ -1236,11 +1250,26 @@ class AuthStore {
 
     const target = selected ?? candidates[0];
     const { rawToken, expiresAt } = this.createSession(target, false);
+    const createdSession = this.sessions[this.sessions.length - 1];
+    const profile = toSafeProfile(target);
+
+    if (input.portal === 'payment-company' && input.paymentCompanyRole && createdSession) {
+      createdSession.paymentCompanyRole = input.paymentCompanyRole;
+      profile.paymentCompanyRole = input.paymentCompanyRole;
+      if (input.paymentCompanyRole === 'officer' && input.officerId) {
+        createdSession.officerId = input.officerId;
+        profile.officerId = input.officerId;
+        if (input.officerName) {
+          createdSession.officerName = input.officerName;
+          profile.officerName = input.officerName;
+        }
+      }
+    }
     this.persist();
 
     return {
       ok: true,
-      user: toSafeProfile(target),
+      user: profile,
       rawToken,
       expiresAt,
     };

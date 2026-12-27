@@ -6,9 +6,16 @@ import {
   isBankLinkedToCompany,
 } from '../src/data/entities.ts';
 import { MOCK_REFUND_RECORDS } from '../src/data/mockRefunds.ts';
+import { SUPPORT_OFFICERS } from '../src/data/stores.ts';
 import type {
   CreditTrackingStatus,
+  DocumentVerificationStatus,
+  FinalOutcomeStatus,
+  FinalStoreCommunication,
   InternalNote,
+  ManagerActivityEvent,
+  ManagerAssignmentRecord,
+  OfficerUpdateRecord,
   PaymentRail,
   RefundDocumentRef,
   RefundRecord,
@@ -283,6 +290,16 @@ class ServerRefundStore {
         }
         changed = true;
       }
+      if (record.assignedSupportOfficer && !record.assignedOfficerId) {
+        const officer = SUPPORT_OFFICERS.find((o) => o.name === record.assignedSupportOfficer);
+        if (officer) {
+          record.assignedOfficerId = officer.id;
+          changed = true;
+        }
+      }
+      if (this.normalizeRejectedRecord(record)) {
+        changed = true;
+      }
     }
 
     // Seed one sample NexaPay refund routed to BNK-HDFC-02 to demonstrate many-to-many isolation
@@ -295,6 +312,72 @@ class ServerRefundStore {
     if (changed) {
       this.persist();
     }
+  }
+
+  private normalizeRejectedRecord(record: RefundRecord): boolean {
+    const isRejected =
+      record.bankTracking?.decisionStatus === 'rejected' ||
+      record.bankTracking?.bankReviewStatus === 'rejected';
+    if (!isRejected) return false;
+
+    let changed = false;
+    if (record.status !== 'rejected') {
+      record.status = 'rejected';
+      changed = true;
+    }
+
+    const rejectedEvtTs = [...record.timeline]
+      .reverse()
+      .find((evt) => evt.actorRole === 'bank_ops' && /reject/i.test(evt.action ?? ''))?.timestamp;
+    const responseTs =
+      record.bankTracking?.responseTimestamp ??
+      record.bankTracking?.rejectionTimestamp ??
+      rejectedEvtTs ??
+      record.lastUpdated;
+
+    if (record.bankTracking) {
+      if (record.bankTracking.bankReviewStatus !== 'rejected') {
+        record.bankTracking.bankReviewStatus = 'rejected';
+        changed = true;
+      }
+      if (record.bankTracking.decisionStatus !== 'rejected') {
+        record.bankTracking.decisionStatus = 'rejected';
+        changed = true;
+      }
+      if (!record.bankTracking.rejectionTimestamp && responseTs) {
+        record.bankTracking.rejectionTimestamp = responseTs;
+        changed = true;
+      }
+      if (!record.bankTracking.responseTimestamp && responseTs) {
+        record.bankTracking.responseTimestamp = responseTs;
+        changed = true;
+      }
+    }
+
+    if (
+      !record.initiationTracking ||
+      record.initiationTracking.initiated ||
+      record.initiationTracking.initiationStatus !== 'not_applicable'
+    ) {
+      record.initiationTracking = {
+        ...record.initiationTracking,
+        isSimulatedTestData: true,
+        initiated: false,
+        initiationStatus: 'not_applicable',
+      };
+      changed = true;
+    }
+
+    if (!record.creditTracking || record.creditTracking.status !== 'not_applicable') {
+      record.creditTracking = {
+        ...record.creditTracking,
+        isSimulatedTestData: true,
+        status: 'not_applicable',
+      };
+      changed = true;
+    }
+
+    return changed;
   }
 
   private persist(): void {
@@ -324,6 +407,70 @@ class ServerRefundStore {
     };
   }
 
+  private redactForStoreStaff(record: RefundRecord): RefundRecord {
+    const isRejected =
+      record.bankTracking?.decisionStatus === 'rejected' ||
+      record.bankTracking?.bankReviewStatus === 'rejected';
+
+    const sanitizeDoc = (doc: RefundDocumentRef): RefundDocumentRef => ({
+      ...doc,
+      verificationNote: undefined,
+      verifiedByOfficerId: undefined,
+      verifiedByName: undefined,
+    });
+
+    const isInternalTimelineEvent = (action?: string, summary?: string): boolean => {
+      if (!action) return false;
+      if (
+        action === 'Internal Support Note' ||
+        action === 'Case Flagged' ||
+        action === 'Flag Cleared' ||
+        action === 'Officer Assigned' ||
+        action === 'Officer Reassigned' ||
+        action === 'Refund Tracking Note' ||
+        action === 'Submitted for Manager Verification' ||
+        action === 'Manager Outcome Verified' ||
+        action.startsWith('Document ')
+      ) {
+        return true;
+      }
+      if (/internal note/i.test(action) || /^internal\s+note/i.test(summary ?? '')) {
+        return true;
+      }
+      return false;
+    };
+
+    const safeCreditTracking = record.creditTracking
+      ? {
+          ...record.creditTracking,
+          status: isRejected ? ('not_applicable' as const) : record.creditTracking.status,
+          delayOrFailureNote: isRejected ? undefined : record.creditTracking.delayOrFailureNote,
+        }
+      : undefined;
+
+    return {
+      ...record,
+      supportingDocuments: record.supportingDocuments?.map(sanitizeDoc),
+      infoResponses: record.infoResponses?.map((resp) => ({
+        ...resp,
+        documents: resp.documents.map(sanitizeDoc),
+      })),
+      internalNotes: undefined,
+      officerUpdates: undefined,
+      managerActivityHistory: undefined,
+      assignmentHistory: undefined,
+      managerVerification: undefined,
+      flagged: undefined,
+      flagReason: undefined,
+      flaggedAt: undefined,
+      flaggedBy: undefined,
+      creditTracking: safeCreditTracking,
+      timeline: record.timeline.filter(
+        (evt) => !isInternalTimelineEvent(evt.action, evt.summary)
+      ),
+    };
+  }
+
   listForUser(user: SafeUserProfile): RefundRecord[] {
     let matched: RefundRecord[] = [];
     if (user.role === 'store_staff') {
@@ -332,9 +479,19 @@ class ServerRefundStore {
           r.storeBranchId === user.storeId &&
           r.paymentCompanyId === user.paymentCompanyId
       );
+      return matched.map((r) => this.redactForStoreStaff(this.hydrateRecord(r)));
     } else if (user.role === 'support_agent') {
       if (!user.paymentCompanyId) return [];
-      matched = this.records.filter((r) => r.paymentCompanyId === user.paymentCompanyId);
+      const companyRecords = this.records.filter((r) => r.paymentCompanyId === user.paymentCompanyId);
+      if (user.paymentCompanyRole === 'officer' && user.officerId) {
+        matched = companyRecords.filter(
+          (r) =>
+            r.assignedOfficerId === user.officerId ||
+            (!r.assignedOfficerId && user.officerName && r.assignedSupportOfficer === user.officerName)
+        );
+      } else {
+        matched = companyRecords;
+      }
     } else if (user.role === 'bank_ops') {
       if (!user.bankId) return [];
       matched = this.records.filter(
@@ -445,10 +602,25 @@ class ServerRefundStore {
 
   private ensureSupportAccess(
     user: SafeUserProfile,
-    caseId: string
+    caseId: string,
+    requiredSubRole?: 'manager' | 'officer'
   ): { ok: true; record: RefundRecord } | { ok: false; code: 'FORBIDDEN' | 'VALIDATION_ERROR'; message: string } {
     if (user.role !== 'support_agent' || !user.paymentCompanyId) {
       return { ok: false, code: 'FORBIDDEN', message: 'Payment Company Support access required.' };
+    }
+    if (requiredSubRole === 'manager' && user.paymentCompanyRole === 'officer') {
+      return {
+        ok: false,
+        code: 'FORBIDDEN',
+        message: 'This action is restricted to the Payment Company Manager Portal.',
+      };
+    }
+    if (requiredSubRole === 'officer' && user.paymentCompanyRole === 'manager') {
+      return {
+        ok: false,
+        code: 'FORBIDDEN',
+        message: 'This action is restricted to the Supporting Officer Portal. Managers cannot perform officer or bank-submission actions.',
+      };
     }
     const existing = this.records.find((r) => r.caseId === caseId);
     if (!existing) {
@@ -461,7 +633,40 @@ class ServerRefundStore {
         message: 'Access denied: this refund belongs to a different Payment Company.',
       };
     }
+    if (user.paymentCompanyRole === 'officer' && user.officerId) {
+      const assignedMatches =
+        existing.assignedOfficerId === user.officerId ||
+        (!existing.assignedOfficerId && user.officerName && existing.assignedSupportOfficer === user.officerName);
+      if (!assignedMatches) {
+        return {
+          ok: false,
+          code: 'FORBIDDEN',
+          message: 'Access denied: this case is not assigned to the currently selected Supporting Officer.',
+        };
+      }
+    }
     return { ok: true, record: existing };
+  }
+
+  private getActorIdentity(user: SafeUserProfile): { id: string; name: string; roleLabel: string } {
+    if (user.paymentCompanyRole === 'officer') {
+      const officer =
+        SUPPORT_OFFICERS.find((o) => o.id === user.officerId) ??
+        SUPPORT_OFFICERS.find((o) => o.name === user.officerName);
+      return {
+        id: officer?.id ?? user.officerId ?? user.id,
+        name: officer?.name ?? user.officerName ?? user.name,
+        roleLabel: 'Supporting Officer',
+      };
+    }
+    if (user.paymentCompanyRole === 'manager') {
+      return {
+        id: user.id,
+        name: user.name || 'Payment Company Manager',
+        roleLabel: 'Manager',
+      };
+    }
+    return { id: user.id, name: user.name, roleLabel: 'Support' };
   }
 
   private ensureBankAccess(
@@ -711,7 +916,7 @@ class ServerRefundStore {
 
     this.records = sortByNewest([newRecord, ...this.records]);
     this.persist();
-    return { ok: true, data: this.hydrateRecord(newRecord) };
+    return { ok: true, data: this.redactForStoreStaff(this.hydrateRecord(newRecord)) };
   }
 
   submitInfoResponse(
@@ -845,24 +1050,86 @@ class ServerRefundStore {
     }));
 
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.redactForStoreStaff(this.hydrateRecord(updated)) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
-  // ---- PAYMENT COMPANY SUPPORT ACTIONS ----
+  // ---- PAYMENT COMPANY MANAGER & SUPPORTING OFFICER ACTIONS ----
   assignOfficer(
     user: SafeUserProfile,
     caseId: string,
-    officerName: string
+    officerName: string,
+    officerIdInput?: string
   ): RepositoryResult<RefundRecord> {
-    const access = this.ensureSupportAccess(user, caseId);
+    const access = this.ensureSupportAccess(user, caseId, 'manager');
     if (!access.ok) return access;
-    const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
-    const clean = officerName.trim().slice(0, 100);
+
+    const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Payment Company';
+    const actor = this.getActorIdentity(user);
+    const trimmedName = officerName.trim().slice(0, 100);
+    const trimmedId = (officerIdInput ?? '').trim();
+
+    if (!trimmedName && !trimmedId) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Select a Supporting Officer to assign this case.',
+      };
+    }
+
+    const officerDef =
+      SUPPORT_OFFICERS.find((o) => o.id === trimmedId) ??
+      SUPPORT_OFFICERS.find((o) => o.name === trimmedName);
+
+    if (!officerDef) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Selected Supporting Officer was not found in the active roster.',
+      };
+    }
+
+    const prevId = access.record.assignedOfficerId;
+    const prevName = access.record.assignedSupportOfficer;
+    if (prevId === officerDef.id || (!prevId && prevName === officerDef.name)) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: `${officerDef.name} (${officerDef.id}) is already assigned to ${caseId}. Select a different officer to reassign.`,
+      };
+    }
+
+    const isReassignment = Boolean(prevId || prevName);
     const now = new Date().toISOString();
+    const assignmentRecord: ManagerAssignmentRecord = {
+      id: `asgn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      officerId: officerDef.id,
+      officerName: officerDef.name,
+      assignedAt: now,
+      assignedByManager: actor.name,
+      previousOfficerId: prevId,
+      previousOfficerName: prevName,
+      isReassignment,
+    };
+    const managerEvent: ManagerActivityEvent = {
+      id: `mact-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      action: isReassignment ? 'reassigned' : 'assigned',
+      managerName: actor.name,
+      summary: isReassignment
+        ? `Reassigned ${caseId} from ${prevName ?? prevId} to ${officerDef.name} (${officerDef.id}).`
+        : `Assigned ${caseId} to ${officerDef.name} (${officerDef.id}).`,
+      reference: caseId,
+    };
+
     const updated = this.updateRecord(caseId, (record) => ({
       ...record,
-      assignedSupportOfficer: clean || undefined,
+      assignedOfficerId: officerDef.id,
+      assignedSupportOfficer: officerDef.name,
+      assignedAt: now,
+      assignedByManager: actor.name,
+      assignmentHistory: [...(record.assignmentHistory ?? []), assignmentRecord],
+      managerActivityHistory: [...(record.managerActivityHistory ?? []), managerEvent],
       lastUpdated: now,
       timeline: [
         ...record.timeline,
@@ -870,15 +1137,15 @@ class ServerRefundStore {
           id: `evt-${Date.now().toString(36)}`,
           timestamp: now,
           actorRole: 'support_agent',
-          actorLabel: `${companyLabel} · ${user.name}`,
-          action: 'Case Assigned',
-          summary: clean ? `Assigned case to ${clean}.` : 'Cleared officer assignment.',
-          reference: caseId,
+          actorLabel: `${companyLabel} · Manager (${actor.name})`,
+          action: isReassignment ? 'Officer Reassigned' : 'Officer Assigned',
+          summary: managerEvent.summary,
+          reference: officerDef.id,
         },
       ],
     }));
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
@@ -890,6 +1157,7 @@ class ServerRefundStore {
     const access = this.ensureSupportAccess(user, caseId);
     if (!access.ok) return access;
     const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
     const trimmed = content.trim();
     if (!trimmed) {
       return { ok: false, code: 'VALIDATION_ERROR', message: 'Enter a note before saving.' };
@@ -898,23 +1166,47 @@ class ServerRefundStore {
       return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs.' };
     }
     const now = new Date().toISOString();
+    const authorRole: InternalNote['authorRole'] =
+      user.paymentCompanyRole === 'officer'
+        ? 'officer'
+        : user.paymentCompanyRole === 'manager'
+          ? 'manager'
+          : 'support_agent';
     const noteObj: InternalNote = {
-      id: `note-${Date.now().toString(36)}`,
+      id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: now,
-      authorName: user.name,
+      authorName: actor.name,
+      authorId: actor.id,
+      authorRole,
       content: trimmed,
     };
+    const officerUpdate: OfficerUpdateRecord | null =
+      authorRole === 'officer'
+        ? {
+            id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            createdAt: now,
+            officerId: actor.id,
+            officerName: actor.name,
+            kind: 'note',
+            summary: trimmed,
+            reference: noteObj.id.toUpperCase(),
+          }
+        : null;
+
     const updated = this.updateRecord(caseId, (record) => ({
       ...record,
       lastUpdated: now,
       internalNotes: [...(record.internalNotes ?? []), noteObj],
+      officerUpdates: officerUpdate
+        ? [...(record.officerUpdates ?? []), officerUpdate]
+        : record.officerUpdates,
       timeline: [
         ...record.timeline,
         {
           id: `evt-${Date.now().toString(36)}`,
           timestamp: now,
           actorRole: 'support_agent',
-          actorLabel: `${companyLabel} · ${user.name}`,
+          actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
           action: 'Internal Support Note',
           summary: trimmed,
           reference: noteObj.id.toUpperCase(),
@@ -922,7 +1214,7 @@ class ServerRefundStore {
       ],
     }));
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
@@ -935,6 +1227,7 @@ class ServerRefundStore {
     const access = this.ensureSupportAccess(user, caseId);
     if (!access.ok) return access;
     const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
     const cleanReason = reason.trim();
     if (flagged && !cleanReason) {
       return { ok: false, code: 'VALIDATION_ERROR', message: 'Provide a reason for flagging.' };
@@ -945,7 +1238,7 @@ class ServerRefundStore {
       flagged,
       flagReason: flagged ? cleanReason : undefined,
       flaggedAt: flagged ? now : undefined,
-      flaggedBy: flagged ? user.name : undefined,
+      flaggedBy: flagged ? actor.name : undefined,
       lastUpdated: now,
       timeline: [
         ...record.timeline,
@@ -953,7 +1246,7 @@ class ServerRefundStore {
           id: `evt-${Date.now().toString(36)}`,
           timestamp: now,
           actorRole: 'support_agent',
-          actorLabel: `${companyLabel} · ${user.name}`,
+          actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
           action: flagged ? 'Case Flagged' : 'Flag Cleared',
           summary: flagged ? `Flagged for review: ${cleanReason}` : 'Cleared review flag.',
           reference: `FLAG-${caseId.split('-').pop()}`,
@@ -961,7 +1254,7 @@ class ServerRefundStore {
       ],
     }));
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
@@ -970,27 +1263,52 @@ class ServerRefundStore {
     caseId: string,
     message: string
   ): RepositoryResult<RefundRecord> {
-    const access = this.ensureSupportAccess(user, caseId);
+    const access = this.ensureSupportAccess(user, caseId, 'officer');
     if (!access.ok) return access;
+    if (
+      access.record.status === 'rejected' ||
+      access.record.bankTracking?.decisionStatus === 'rejected' ||
+      access.record.bankTracking?.bankReviewStatus === 'rejected'
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Cannot request additional information on a refund that has already been rejected by the bank.',
+      };
+    }
     const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
     const trimmed = message.trim();
     if (!trimmed) {
       return { ok: false, code: 'VALIDATION_ERROR', message: 'Enter requested information details.' };
     }
+    if (containsSensitiveCredentialPattern(trimmed)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs.' };
+    }
     const now = new Date().toISOString();
+    const officerUpdate: OfficerUpdateRecord = {
+      id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: now,
+      officerId: actor.id,
+      officerName: actor.name,
+      kind: 'info_request',
+      summary: `Requested additional information from store (${access.record.storeBranchId}): ${trimmed}`,
+      reference: `REQ-${caseId.split('-').pop()}`,
+    };
     const updated = this.updateRecord(caseId, (record) => ({
       ...record,
       status: 'pending_info',
       requestedInfoFrom: 'support_agent',
       requestedInformation: trimmed,
       lastUpdated: now,
+      officerUpdates: [...(record.officerUpdates ?? []), officerUpdate],
       timeline: [
         ...record.timeline,
         {
           id: `evt-${Date.now().toString(36)}`,
           timestamp: now,
           actorRole: 'support_agent',
-          actorLabel: `${companyLabel} · ${user.name}`,
+          actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
           action: 'Information Requested',
           summary: `Requested from store (${record.storeBranchId}): ${trimmed}`,
           reference: `REQ-${caseId.split('-').pop()}`,
@@ -998,7 +1316,7 @@ class ServerRefundStore {
       ],
     }));
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
@@ -1006,54 +1324,125 @@ class ServerRefundStore {
     user: SafeUserProfile,
     caseId: string,
     documentId: string,
-    verified: boolean
+    verified: boolean,
+    verificationStatusInput?: DocumentVerificationStatus,
+    verificationNoteInput?: string
   ): RepositoryResult<RefundRecord> {
-    const access = this.ensureSupportAccess(user, caseId);
+    const access = this.ensureSupportAccess(user, caseId, 'officer');
     if (!access.ok) return access;
     const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
+    const allowedStatuses: DocumentVerificationStatus[] = [
+      'pending',
+      'verified',
+      'missing',
+      'unclear',
+      'inconsistent',
+    ];
+    const nextStatus: DocumentVerificationStatus =
+      verificationStatusInput && allowedStatuses.includes(verificationStatusInput)
+        ? verificationStatusInput
+        : verified
+          ? 'verified'
+          : 'pending';
+    const isVerified = nextStatus === 'verified';
+    const cleanNote = (verificationNoteInput ?? '').trim().slice(0, 400);
+    if (cleanNote && containsSensitiveCredentialPattern(cleanNote)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs from note.' };
+    }
+
     const now = new Date().toISOString();
     let docName = documentId;
-    const updated = this.updateRecord(caseId, (record) => ({
-      ...record,
-      supportingDocuments: (record.supportingDocuments ?? []).map((doc) => {
+    const updated = this.updateRecord(caseId, (record) => {
+      const nextDocs = (record.supportingDocuments ?? []).map((doc) => {
         if (doc.id !== documentId) return doc;
         docName = doc.fileName;
         return {
           ...doc,
-          verifiedBySupport: verified,
-          verifiedByName: verified ? user.name : undefined,
-          verifiedAt: verified ? now : undefined,
+          verifiedBySupport: isVerified,
+          verificationStatus: nextStatus,
+          verificationNote: cleanNote || doc.verificationNote,
+          verifiedByOfficerId: nextStatus === 'pending' ? undefined : actor.id,
+          verifiedByName: nextStatus === 'pending' ? undefined : actor.name,
+          verifiedAt: nextStatus === 'pending' ? undefined : now,
         };
-      }),
-      lastUpdated: now,
-      timeline: [
-        ...record.timeline,
-        {
-          id: `evt-${Date.now().toString(36)}`,
-          timestamp: now,
-          actorRole: 'support_agent',
-          actorLabel: `${companyLabel} · ${user.name}`,
-          action: verified ? 'Document Verified' : 'Document Verification Removed',
-          summary: verified
-            ? `Verified supporting evidence "${docName}".`
-            : `Unmarked verification for "${docName}".`,
-          reference: documentId.toUpperCase(),
-        },
-      ],
-    }));
+      });
+      const statusLabel =
+        nextStatus === 'verified'
+          ? 'Verified'
+          : nextStatus === 'missing'
+            ? 'Marked Missing'
+            : nextStatus === 'unclear'
+              ? 'Marked Unclear'
+              : nextStatus === 'inconsistent'
+                ? 'Marked Inconsistent'
+                : 'Reset to Pending';
+      const summary = `${statusLabel} document "${docName}"${cleanNote ? ` — ${cleanNote}` : ''}.`;
+      const officerUpdate: OfficerUpdateRecord = {
+        id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: now,
+        officerId: actor.id,
+        officerName: actor.name,
+        kind: 'document_verification',
+        summary,
+        reference: documentId.toUpperCase(),
+      };
+      return {
+        ...record,
+        supportingDocuments: nextDocs,
+        officerUpdates: [...(record.officerUpdates ?? []), officerUpdate],
+        lastUpdated: now,
+        timeline: [
+          ...record.timeline,
+          {
+            id: `evt-${Date.now().toString(36)}`,
+            timestamp: now,
+            actorRole: 'support_agent',
+            actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
+            action: `Document ${statusLabel}`,
+            summary,
+            reference: documentId.toUpperCase(),
+          },
+        ],
+      };
+    });
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
   forwardToBank(
     user: SafeUserProfile,
     caseId: string,
-    docIds: string[]
+    docIds: string[],
+    requestedBankId?: string
   ): RepositoryResult<RefundRecord> {
-    const access = this.ensureSupportAccess(user, caseId);
+    // Strictly block Managers from submitting/forwarding to bank
+    const access = this.ensureSupportAccess(user, caseId, 'officer');
     if (!access.ok) return access;
+    const actor = this.getActorIdentity(user);
+
+    if (
+      access.record.status === 'rejected' ||
+      access.record.bankTracking?.decisionStatus === 'rejected' ||
+      access.record.bankTracking?.bankReviewStatus === 'rejected'
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Rejected refunds cannot be resubmitted to Bank Operations.',
+      };
+    }
+
     const targetBankId = access.record.bankId;
+    if (requestedBankId && requestedBankId.trim() && requestedBankId.trim() !== targetBankId) {
+      return {
+        ok: false,
+        code: 'FORBIDDEN',
+        message: 'Officers cannot change the bank routing associated with the original transaction.',
+      };
+    }
+
     const targetBank = getBankById(targetBankId);
     if (!targetBankId || !targetBank || !isBankLinkedToCompany(user.paymentCompanyId!, targetBankId)) {
       return {
@@ -1076,6 +1465,17 @@ class ServerRefundStore {
           )
         )
       : [];
+    const summaryText = `Submitted case with ${selected.length} selected ${selected.length === 1 ? 'document' : 'documents'} to original payment bank ${targetBank.name} (${targetBankId}) (test coordination).`;
+    const officerUpdate: OfficerUpdateRecord = {
+      id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: now,
+      officerId: actor.id,
+      officerName: actor.name,
+      kind: 'bank_submission',
+      summary: summaryText,
+      reference: submissionRef,
+    };
+
     const updated = this.updateRecord(caseId, (record) => {
       const mergedForwarded = Array.from(
         new Set([...(record.bankTracking?.forwardedDocumentIds ?? []), ...selected])
@@ -1089,10 +1489,11 @@ class ServerRefundStore {
                 ...doc,
                 forwardedToBank: true,
                 forwardedToBankAt: doc.forwardedToBankAt ?? now,
-                forwardedToBankBy: doc.forwardedToBankBy ?? user.name,
+                forwardedToBankBy: doc.forwardedToBankBy ?? actor.name,
               }
             : doc
         ),
+        officerUpdates: [...(record.officerUpdates ?? []), officerUpdate],
         lastUpdated: now,
         bankTracking: {
           ...record.bankTracking,
@@ -1100,7 +1501,7 @@ class ServerRefundStore {
           bankSubmissionTimestamp: record.bankTracking?.bankSubmissionTimestamp ?? now,
           bankSubmissionReference: record.bankTracking?.bankSubmissionReference ?? submissionRef,
           forwardedDocumentIds: mergedForwarded,
-          forwardedByName: user.name,
+          forwardedByName: actor.name,
           bankReviewStatus:
             record.bankTracking?.bankReviewStatus &&
             record.bankTracking.bankReviewStatus !== 'not_forwarded'
@@ -1123,16 +1524,374 @@ class ServerRefundStore {
             id: `evt-${Date.now().toString(36)}`,
             timestamp: now,
             actorRole: 'support_agent',
-            actorLabel: `${companyLabel} · ${user.name}`,
-            action: 'Forwarded to Bank Operations',
-            summary: `Forwarded case with ${selected.length} selected ${selected.length === 1 ? 'document' : 'documents'} to original payment bank ${targetBank.name} (${targetBankId}) (test coordination).`,
+            actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
+            action: 'Submitted to Bank Operations',
+            summary: summaryText,
             reference: submissionRef,
           },
         ],
       };
     });
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
+      : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
+  }
+
+  addOfficerTrackingNote(
+    user: SafeUserProfile,
+    caseId: string,
+    noteInput: string
+  ): RepositoryResult<RefundRecord> {
+    const access = this.ensureSupportAccess(user, caseId, 'officer');
+    if (!access.ok) return access;
+    const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
+    const trimmed = noteInput.trim().slice(0, 500);
+    if (!trimmed) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Enter a processing follow-up note.' };
+    }
+    if (containsSensitiveCredentialPattern(trimmed)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs.' };
+    }
+    const now = new Date().toISOString();
+    const officerUpdate: OfficerUpdateRecord = {
+      id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: now,
+      officerId: actor.id,
+      officerName: actor.name,
+      kind: 'tracking_note',
+      summary: `Refund processing tracking update: ${trimmed}`,
+      reference: caseId,
+    };
+    const updated = this.updateRecord(caseId, (record) => ({
+      ...record,
+      lastUpdated: now,
+      officerUpdates: [...(record.officerUpdates ?? []), officerUpdate],
+      timeline: [
+        ...record.timeline,
+        {
+          id: `evt-${Date.now().toString(36)}`,
+          timestamp: now,
+          actorRole: 'support_agent',
+          actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
+          action: 'Refund Tracking Note',
+          summary: trimmed,
+          reference: caseId,
+        },
+      ],
+    }));
+    return updated
+      ? { ok: true, data: this.hydrateRecord(updated) }
+      : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
+  }
+
+  submitForManagerVerification(
+    user: SafeUserProfile,
+    caseId: string,
+    summaryOfWorkInput: string
+  ): RepositoryResult<RefundRecord> {
+    const access = this.ensureSupportAccess(user, caseId, 'officer');
+    if (!access.ok) return access;
+    const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
+    const summaryOfWork = summaryOfWorkInput.trim().slice(0, 1000);
+    if (!summaryOfWork) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a summary of work performed before submitting for Manager Verification.',
+      };
+    }
+    if (containsSensitiveCredentialPattern(summaryOfWork)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs.' };
+    }
+    const now = new Date().toISOString();
+    const rec = access.record;
+    const officerUpdate: OfficerUpdateRecord = {
+      id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: now,
+      officerId: actor.id,
+      officerName: actor.name,
+      kind: 'manager_verification_submission',
+      summary: `Submitted for Manager Verification: ${summaryOfWork}`,
+      reference: `VER-${caseId.split('-').pop()}`,
+    };
+    const updated = this.updateRecord(caseId, (record) => ({
+      ...record,
+      lastUpdated: now,
+      officerUpdates: [...(record.officerUpdates ?? []), officerUpdate],
+      managerVerification: {
+        submittedAt: now,
+        officerId: actor.id,
+        officerName: actor.name,
+        summaryOfWork,
+        bankResponseSnapshot: rec.bankTracking
+          ? {
+              status: rec.bankTracking.bankReviewStatus,
+              decisionStatus: rec.bankTracking.decisionStatus,
+              responseCode: rec.bankTracking.bankResponseCode,
+              rejectionReason: rec.bankTracking.rejectionReason,
+            }
+          : undefined,
+        initiationSnapshot: rec.initiationTracking
+          ? {
+              initiated: rec.initiationTracking.initiated,
+              refundTransactionReference: rec.initiationTracking.refundTransactionReference,
+              initiationTimestamp: rec.initiationTracking.initiationTimestamp,
+              initiatingInstitution: rec.initiationTracking.initiatingInstitution,
+            }
+          : undefined,
+        creditSnapshot: rec.creditTracking
+          ? {
+              status: rec.creditTracking.status,
+              creditedAmount: rec.creditTracking.creditedAmount,
+              confirmationRef: rec.creditTracking.paymentProviderConfirmationRef,
+              delayOrFailureNote: rec.creditTracking.delayOrFailureNote,
+            }
+          : undefined,
+        status: 'pending_verification',
+      },
+      timeline: [
+        ...record.timeline,
+        {
+          id: `evt-${Date.now().toString(36)}`,
+          timestamp: now,
+          actorRole: 'support_agent',
+          actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
+          action: 'Submitted for Manager Verification',
+          summary: summaryOfWork,
+          reference: `VER-${caseId.split('-').pop()}`,
+        },
+      ],
+    }));
+    return updated
+      ? { ok: true, data: this.hydrateRecord(updated) }
+      : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
+  }
+
+  private validateOutcomeAgainstBankEvidence(
+    record: RefundRecord,
+    outcome: FinalOutcomeStatus
+  ): { ok: true } | { ok: false; message: string } {
+    const decision = record.bankTracking?.decisionStatus;
+    const creditStatus = record.creditTracking?.status;
+    const confirmationRef = record.creditTracking?.paymentProviderConfirmationRef?.trim();
+
+    if (outcome === 'completed') {
+      if (creditStatus !== 'credited' || !confirmationRef) {
+        return {
+          ok: false,
+          message:
+            'Cannot mark refund as Completed or Credited without valid Bank Operations credit confirmation and reference number. Bank approval alone does not complete a refund.',
+        };
+      }
+      return { ok: true };
+    }
+    if (outcome === 'approved') {
+      if (decision !== 'approved') {
+        return {
+          ok: false,
+          message:
+            'Cannot verify or communicate Approved status because Bank Operations has not recorded an approval decision.',
+        };
+      }
+      return { ok: true };
+    }
+    if (outcome === 'rejected') {
+      if (decision !== 'rejected') {
+        return {
+          ok: false,
+          message:
+            'Cannot verify or communicate Rejected status because Bank Operations has not recorded a rejection decision.',
+        };
+      }
+      return { ok: true };
+    }
+    // delayed
+    if (decision === 'rejected' || record.bankTracking?.bankReviewStatus === 'rejected') {
+      return {
+        ok: false,
+        message:
+          'This refund was rejected by Bank Operations and cannot be reclassified as Delayed. Verify it as Rejected instead.',
+      };
+    }
+    if (creditStatus === 'credited' && confirmationRef) {
+      return {
+        ok: false,
+        message: 'This refund already has confirmed credit. Verify it as Completed instead of Delayed.',
+      };
+    }
+    return { ok: true };
+  }
+
+  managerVerifyOutcome(
+    user: SafeUserProfile,
+    caseId: string,
+    outcome: FinalOutcomeStatus,
+    notesInput: string
+  ): RepositoryResult<RefundRecord> {
+    const access = this.ensureSupportAccess(user, caseId, 'manager');
+    if (!access.ok) return access;
+
+    const allowed: FinalOutcomeStatus[] = ['approved', 'rejected', 'delayed', 'completed'];
+    if (!allowed.includes(outcome)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Invalid verification outcome.' };
+    }
+
+    const evidenceCheck = this.validateOutcomeAgainstBankEvidence(access.record, outcome);
+    if (!evidenceCheck.ok) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: evidenceCheck.message };
+    }
+
+    const notes = notesInput.trim().slice(0, 600);
+    if (notes && containsSensitiveCredentialPattern(notes)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs.' };
+    }
+
+    const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Payment Company';
+    const actor = this.getActorIdentity(user);
+    const now = new Date().toISOString();
+    const outcomeLabel =
+      outcome === 'completed'
+        ? 'Completed (Credit Confirmed)'
+        : outcome === 'approved'
+          ? 'Bank Approved (Pending Payout/Credit)'
+          : outcome === 'rejected'
+            ? 'Bank Rejected'
+            : 'Delayed / Follow-up Required';
+
+    const managerEvent: ManagerActivityEvent = {
+      id: `mact-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      action: 'outcome_verified',
+      managerName: actor.name,
+      summary: `Verified outcome evidence for ${caseId} as "${outcomeLabel}"${notes ? ` — ${notes}` : ''}.`,
+      reference: `MVR-${caseId.split('-').pop()}`,
+    };
+
+    const updated = this.updateRecord(caseId, (record) => ({
+      ...record,
+      lastUpdated: now,
+      managerVerification: {
+        ...(record.managerVerification ?? {
+          submittedAt: now,
+          officerId: record.assignedOfficerId ?? 'UNASSIGNED',
+          officerName: record.assignedSupportOfficer ?? 'Unassigned',
+          summaryOfWork: 'Manager direct outcome evidence review.',
+          status: 'verified' as const,
+        }),
+        status: 'verified',
+        verifiedAt: now,
+        verifiedByManager: actor.name,
+        verificationOutcome: outcome,
+        verificationNotes: notes || undefined,
+      },
+      managerActivityHistory: [...(record.managerActivityHistory ?? []), managerEvent],
+      timeline: [
+        ...record.timeline,
+        {
+          id: `evt-${Date.now().toString(36)}`,
+          timestamp: now,
+          actorRole: 'support_agent',
+          actorLabel: `${companyLabel} · Manager (${actor.name})`,
+          action: 'Manager Outcome Verified',
+          summary: managerEvent.summary,
+          reference: `MVR-${caseId.split('-').pop()}`,
+        },
+      ],
+    }));
+
+    return updated
+      ? { ok: true, data: this.hydrateRecord(updated) }
+      : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
+  }
+
+  managerCommunicateFinal(
+    user: SafeUserProfile,
+    caseId: string,
+    outcomeStatus: FinalOutcomeStatus,
+    messageInput: string
+  ): RepositoryResult<RefundRecord> {
+    const access = this.ensureSupportAccess(user, caseId, 'manager');
+    if (!access.ok) return access;
+
+    if (access.record.managerVerification?.status !== 'verified') {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Verify the available outcome evidence in Manager Verification before sending the final update to the store.',
+      };
+    }
+
+    const allowed: FinalOutcomeStatus[] = ['approved', 'rejected', 'delayed', 'completed'];
+    if (!allowed.includes(outcomeStatus)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Select a valid outcome status.' };
+    }
+
+    const evidenceCheck = this.validateOutcomeAgainstBankEvidence(access.record, outcomeStatus);
+    if (!evidenceCheck.ok) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: evidenceCheck.message };
+    }
+
+    const message = messageInput.trim().slice(0, 1000);
+    if (!message) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Enter the final store communication message.' };
+    }
+    if (containsSensitiveCredentialPattern(message)) {
+      return { ok: false, code: 'VALIDATION_ERROR', message: 'Remove card numbers or CVVs.' };
+    }
+
+    const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Payment Company';
+    const actor = this.getActorIdentity(user);
+    const now = new Date().toISOString();
+    const comm: FinalStoreCommunication = {
+      id: `fcomm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      sentAt: now,
+      sentByManager: actor.name,
+      outcomeStatus,
+      message,
+    };
+    const outcomeUpper = outcomeStatus.toUpperCase();
+    const managerEvent: ManagerActivityEvent = {
+      id: `mact-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      action: 'final_store_communication',
+      managerName: actor.name,
+      summary: `Sent final ${outcomeUpper} update to ${access.record.storeBranchId}: ${message}`,
+      reference: comm.id.toUpperCase(),
+    };
+
+    const updated = this.updateRecord(caseId, (record) => ({
+      ...record,
+      lastUpdated: now,
+      finalStoreCommunication: comm,
+      storeCommunicationHistory: [...(record.storeCommunicationHistory ?? []), comm],
+      managerActivityHistory: [...(record.managerActivityHistory ?? []), managerEvent],
+      bankTracking: {
+        ...(record.bankTracking ?? {
+          isSimulatedTestData: true,
+          forwardedDocumentIds: [],
+          bankReviewStatus: 'not_forwarded',
+        }),
+        decisionCommunicatedToStoreAt: now,
+        decisionCommunicatedBy: actor.name,
+      },
+      timeline: [
+        ...record.timeline,
+        {
+          id: `evt-${Date.now().toString(36)}`,
+          timestamp: now,
+          actorRole: 'support_agent',
+          actorLabel: `${companyLabel} · Manager (${actor.name})`,
+          action: `Final Store Update (${outcomeUpper})`,
+          summary: `Final update [${outcomeUpper}] shared with ${record.storeBranchId}: ${message}`,
+          reference: comm.id.toUpperCase(),
+        },
+      ],
+    }));
+
+    return updated
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
@@ -1141,9 +1900,10 @@ class ServerRefundStore {
     caseId: string,
     message: string
   ): RepositoryResult<RefundRecord> {
-    const access = this.ensureSupportAccess(user, caseId);
+    const access = this.ensureSupportAccess(user, caseId, 'manager');
     if (!access.ok) return access;
     const companyLabel = getPaymentCompanyById(user.paymentCompanyId)?.shortName ?? 'Support';
+    const actor = this.getActorIdentity(user);
     const trimmed = message.trim();
     if (!trimmed) {
       return { ok: false, code: 'VALIDATION_ERROR', message: 'Enter an update message.' };
@@ -1159,7 +1919,7 @@ class ServerRefundStore {
           bankReviewStatus: 'not_forwarded',
         }),
         decisionCommunicatedToStoreAt: now,
-        decisionCommunicatedBy: user.name,
+        decisionCommunicatedBy: actor.name,
       },
       timeline: [
         ...record.timeline,
@@ -1167,7 +1927,7 @@ class ServerRefundStore {
           id: `evt-${Date.now().toString(36)}`,
           timestamp: now,
           actorRole: 'support_agent',
-          actorLabel: `${companyLabel} · ${user.name}`,
+          actorLabel: `${companyLabel} · ${actor.roleLabel} (${actor.name})`,
           action: 'Bank Decision Communicated',
           summary: `Shared update with ${record.storeBranchId}: ${trimmed}`,
           reference: record.bankTracking?.bankResponseCode ?? caseId,
@@ -1175,7 +1935,7 @@ class ServerRefundStore {
       ],
     }));
     return updated
-      ? { ok: true, data: updated }
+      ? { ok: true, data: this.hydrateRecord(updated) }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
   }
 
@@ -1183,12 +1943,39 @@ class ServerRefundStore {
   bankAcknowledge(user: SafeUserProfile, caseId: string): RepositoryResult<RefundRecord> {
     const access = this.ensureBankAccess(user, caseId, true);
     if (!access.ok) return access;
+    if (
+      access.record.bankTracking?.decisionStatus === 'rejected' ||
+      access.record.bankTracking?.bankReviewStatus === 'rejected'
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Cannot acknowledge or reopen a refund that has already been rejected by the bank.',
+      };
+    }
     const bankLabel = getBankById(user.bankId)?.shortName ?? user.bankInstitution ?? 'Bank Operations';
     const now = new Date().toISOString();
     const updated = this.updateRecord(caseId, (record) => ({
       ...record,
-      status: record.status === 'completed' ? 'completed' : 'processing',
+      status:
+        record.status === 'completed'
+          ? 'completed'
+          : record.status === 'rejected'
+            ? 'rejected'
+            : 'processing',
       lastUpdated: now,
+      officerUpdates: [
+        ...(record.officerUpdates ?? []),
+        {
+          id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: now,
+          officerId: record.assignedOfficerId ?? 'BANK_OPS',
+          officerName: `${bankLabel} (${user.bankId})`,
+          kind: 'bank_response',
+          summary: `Bank acknowledged submission and moved case under review (test data).`,
+          reference: record.bankTracking?.bankSubmissionReference ?? caseId,
+        },
+      ],
       bankTracking: {
         ...record.bankTracking!,
         isSimulatedTestData: true,
@@ -1225,6 +2012,17 @@ class ServerRefundStore {
   ): RepositoryResult<RefundRecord> {
     const access = this.ensureBankAccess(user, caseId, true);
     if (!access.ok) return access;
+    if (
+      access.record.bankTracking?.decisionStatus === 'rejected' ||
+      access.record.bankTracking?.bankReviewStatus === 'rejected' ||
+      access.record.creditTracking?.status === 'credited'
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Cannot request additional information on a finalized (rejected or credited) refund.',
+      };
+    }
     const bankLabel = getBankById(user.bankId)?.shortName ?? user.bankInstitution ?? 'Bank Operations';
     const trimmed = message.trim();
     if (!trimmed) {
@@ -1239,6 +2037,18 @@ class ServerRefundStore {
       bankRequestedInformation: trimmed,
       requestedInformation: trimmed,
       lastUpdated: now,
+      officerUpdates: [
+        ...(record.officerUpdates ?? []),
+        {
+          id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: now,
+          officerId: record.assignedOfficerId ?? 'BANK_OPS',
+          officerName: `${bankLabel} (${user.bankId})`,
+          kind: 'bank_response',
+          summary: `Bank requested additional information: ${trimmed}`,
+          reference: responseCode,
+        },
+      ],
       bankTracking: {
         ...(record.bankTracking ?? { isSimulatedTestData: true, forwardedDocumentIds: [] }),
         isSimulatedTestData: true,
@@ -1275,6 +2085,30 @@ class ServerRefundStore {
   ): RepositoryResult<RefundRecord> {
     const access = this.ensureBankAccess(user, caseId, true);
     if (!access.ok) return access;
+    const existingDecision = access.record.bankTracking?.decisionStatus;
+    const existingReview = access.record.bankTracking?.bankReviewStatus;
+    if (existingDecision === 'rejected' || existingReview === 'rejected') {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'This refund has already been rejected by the bank and cannot be changed to processing or approved.',
+      };
+    }
+    if (access.record.creditTracking?.status === 'credited') {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'This refund has already been credited and its bank decision cannot be changed.',
+      };
+    }
+    if (decision === 'rejected' && access.record.initiationTracking?.initiated) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Cannot reject a refund after payout initiation has already started.',
+      };
+    }
+
     const bankLabel = getBankById(user.bankId)?.shortName ?? user.bankInstitution ?? 'Bank Operations';
     const cleanReason = reason.trim();
     if (decision === 'rejected' && !cleanReason) {
@@ -1284,46 +2118,119 @@ class ServerRefundStore {
     const defaultCode = decision === 'approved' ? 'TEST-APR-000' : 'TEST-REJ-412';
     const responseCode = (responseCodeInput?.trim().toUpperCase() || defaultCode).slice(0, 32);
 
-    const updated = this.updateRecord(caseId, (record) => ({
-      ...record,
-      status: record.status === 'completed' ? 'completed' : 'processing',
-      lastUpdated: now,
-      bankTracking: {
-        ...record.bankTracking!,
-        isSimulatedTestData: true,
-        bankAcknowledgementTimestamp: record.bankTracking?.bankAcknowledgementTimestamp ?? now,
-        bankReviewStatus: decision,
-        decisionStatus: decision,
-        approvalTimestamp: decision === 'approved' ? now : undefined,
-        rejectionReason: decision === 'rejected' ? cleanReason : undefined,
-        bankResponseCode: responseCode,
-      },
-      // Approval NEVER auto-initiates or auto-completes refund
-      initiationTracking: record.initiationTracking ?? {
-        isSimulatedTestData: true,
-        initiated: false,
-        initiationStatus: 'awaiting_initiation',
-      },
-      creditTracking: record.creditTracking ?? {
-        isSimulatedTestData: true,
-        status: 'awaiting_initiation',
-      },
-      timeline: [
-        ...record.timeline,
-        {
-          id: `evt-${Date.now().toString(36)}`,
-          timestamp: now,
-          actorRole: 'bank_ops',
-          actorLabel: `${bankLabel} (${user.bankId}) · ${user.name}`,
-          action: decision === 'approved' ? 'Bank Approved (Test)' : 'Bank Rejected (Test)',
-          summary:
-            decision === 'approved'
-              ? `Approved refund case for separate initiation (illustrative code ${responseCode}).`
-              : `Rejected refund case: ${cleanReason} (illustrative code ${responseCode}).`,
-          reference: responseCode,
+    const updated = this.updateRecord(caseId, (record) => {
+      if (decision === 'rejected') {
+        return {
+          ...record,
+          status: 'rejected',
+          lastUpdated: now,
+          officerUpdates: [
+            ...(record.officerUpdates ?? []),
+            {
+              id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+              createdAt: now,
+              officerId: record.assignedOfficerId ?? 'BANK_OPS',
+              officerName: `${bankLabel} (${user.bankId})`,
+              kind: 'bank_response',
+              summary: `Bank REJECTED refund: ${cleanReason} (code ${responseCode}). Credit Stage: Not Applicable – Bank Rejected.`,
+              reference: responseCode,
+            },
+          ],
+          bankTracking: {
+            ...record.bankTracking!,
+            isSimulatedTestData: true,
+            bankAcknowledgementTimestamp: record.bankTracking?.bankAcknowledgementTimestamp ?? now,
+            bankReviewStatus: 'rejected',
+            decisionStatus: 'rejected',
+            approvalTimestamp: undefined,
+            rejectionTimestamp: now,
+            responseTimestamp: now,
+            rejectionReason: cleanReason,
+            bankResponseCode: responseCode,
+          },
+          initiationTracking: {
+            isSimulatedTestData: true,
+            initiated: false,
+            initiationStatus: 'not_applicable',
+          },
+          creditTracking: {
+            isSimulatedTestData: true,
+            status: 'not_applicable',
+          },
+          timeline: [
+            ...record.timeline,
+            {
+              id: `evt-${Date.now().toString(36)}`,
+              timestamp: now,
+              actorRole: 'bank_ops',
+              actorLabel: `${bankLabel} (${user.bankId}) · ${user.name}`,
+              action: 'Bank Rejected (Test)',
+              summary: `Rejected refund case: ${cleanReason} (code ${responseCode}). Credit Stage set to Not Applicable – Bank Rejected.`,
+              reference: responseCode,
+            },
+          ],
+        };
+      }
+
+      return {
+        ...record,
+        status: record.status === 'completed' ? 'completed' : 'processing',
+        lastUpdated: now,
+        officerUpdates: [
+          ...(record.officerUpdates ?? []),
+          {
+            id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            createdAt: now,
+            officerId: record.assignedOfficerId ?? 'BANK_OPS',
+            officerName: `${bankLabel} (${user.bankId})`,
+            kind: 'bank_response',
+            summary: `Bank APPROVED refund (code ${responseCode}). Credit Stage: Awaiting Initiation.`,
+            reference: responseCode,
+          },
+        ],
+        bankTracking: {
+          ...record.bankTracking!,
+          isSimulatedTestData: true,
+          bankAcknowledgementTimestamp: record.bankTracking?.bankAcknowledgementTimestamp ?? now,
+          bankReviewStatus: 'approved',
+          decisionStatus: 'approved',
+          approvalTimestamp: now,
+          responseTimestamp: now,
+          rejectionTimestamp: undefined,
+          rejectionReason: undefined,
+          bankResponseCode: responseCode,
         },
-      ],
-    }));
+        // Approval NEVER auto-initiates or auto-completes refund
+        initiationTracking: record.initiationTracking?.initiated
+          ? record.initiationTracking
+          : {
+              isSimulatedTestData: true,
+              initiated: false,
+              initiationStatus: 'awaiting_initiation',
+            },
+        creditTracking:
+          record.creditTracking &&
+          record.creditTracking.status !== 'not_applicable' &&
+          record.creditTracking.status !== 'awaiting_initiation'
+            ? record.creditTracking
+            : {
+                isSimulatedTestData: true,
+                status: 'awaiting_initiation',
+              },
+        timeline: [
+          ...record.timeline,
+          {
+            id: `evt-${Date.now().toString(36)}`,
+            timestamp: now,
+            actorRole: 'bank_ops',
+            actorLabel: `${bankLabel} (${user.bankId}) · ${user.name}`,
+            action: 'Bank Approved (Test)',
+            summary: `Approved refund case for separate initiation (code ${responseCode}). Credit Stage: Awaiting Initiation.`,
+            reference: responseCode,
+          },
+        ],
+      };
+    });
     return updated
       ? { ok: true, data: updated }
       : { ok: false, code: 'VALIDATION_ERROR', message: `Case ${caseId} not found.` };
@@ -1336,11 +2243,29 @@ class ServerRefundStore {
   ): RepositoryResult<RefundRecord> {
     const access = this.ensureBankAccess(user, caseId, true);
     if (!access.ok) return access;
+    if (
+      access.record.bankTracking?.decisionStatus === 'rejected' ||
+      access.record.bankTracking?.bankReviewStatus === 'rejected' ||
+      access.record.creditTracking?.status === 'not_applicable'
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Rejected refunds cannot be initiated. Credit Stage is Not Applicable.',
+      };
+    }
     if (access.record.bankTracking?.decisionStatus !== 'approved') {
       return {
         ok: false,
         code: 'VALIDATION_ERROR',
         message: 'Bank approval is required before initiating refund payout.',
+      };
+    }
+    if (access.record.initiationTracking?.initiated) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Refund payout has already been initiated.',
       };
     }
     const bankName = getBankById(user.bankId)?.name ?? user.bankInstitution ?? 'Partner Settlement Bank (Test)';
@@ -1354,6 +2279,18 @@ class ServerRefundStore {
       ...record,
       status: 'processing',
       lastUpdated: now,
+      officerUpdates: [
+        ...(record.officerUpdates ?? []),
+        {
+          id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: now,
+          officerId: record.assignedOfficerId ?? 'BANK_OPS',
+          officerName: `${bankShort} (${user.bankId})`,
+          kind: 'bank_response',
+          summary: `Bank initiated refund payout of ₹${record.refundAmount.toFixed(2)} (ref ${ref}). Awaiting credit confirmation.`,
+          reference: ref,
+        },
+      ],
       initiationTracking: {
         isSimulatedTestData: true,
         initiated: true,
@@ -1392,12 +2329,23 @@ class ServerRefundStore {
   bankUpdateCreditStatus(
     user: SafeUserProfile,
     caseId: string,
-    status: Exclude<CreditTrackingStatus, 'awaiting_initiation' | 'refund_initiated'>,
+    status: Exclude<CreditTrackingStatus, 'not_applicable' | 'awaiting_initiation' | 'refund_initiated'>,
     confirmationRef: string,
     note: string
   ): RepositoryResult<RefundRecord> {
     const access = this.ensureBankAccess(user, caseId, true);
     if (!access.ok) return access;
+    if (
+      access.record.bankTracking?.decisionStatus === 'rejected' ||
+      access.record.bankTracking?.bankReviewStatus === 'rejected' ||
+      access.record.creditTracking?.status === 'not_applicable'
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Rejected refunds cannot be marked as Processing or Credited. Credit Stage is Not Applicable.',
+      };
+    }
     if (!access.record.initiationTracking?.initiated) {
       return {
         ok: false,
@@ -1431,6 +2379,23 @@ class ServerRefundStore {
       status: status === 'credited' ? 'completed' : 'processing',
       settlementReference: status === 'credited' ? cleanRef : record.settlementReference,
       lastUpdated: now,
+      officerUpdates: [
+        ...(record.officerUpdates ?? []),
+        {
+          id: `oup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: now,
+          officerId: record.assignedOfficerId ?? 'BANK_OPS',
+          officerName: `${bankShort} (${user.bankId})`,
+          kind: 'bank_response',
+          summary:
+            status === 'credited'
+              ? `Bank CONFIRMED credit of ₹${record.refundAmount.toFixed(2)} to original source (ref ${cleanRef}).`
+              : status === 'credit_failed'
+                ? `Bank reported credit failure: ${cleanNote}`
+                : cleanNote || 'Bank marked awaiting final credit confirmation.',
+          reference: cleanRef || record.initiationTracking?.refundTransactionReference || caseId,
+        },
+      ],
       creditTracking: {
         isSimulatedTestData: true,
         status,

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   clearRefundCache,
   computeRefundMetrics,
+  deriveOverallRefundStatus,
+  isBankRejected,
   refundApi,
 } from './services/refundRepository';
 import { apiRequest } from './services/apiClient';
@@ -9,11 +11,15 @@ import { SUPPORT_OFFICERS } from './data/stores';
 import { PORTAL_CONFIG, type AuthUser, type OwnerWorkspaceOptions, type PortalSlug } from './types/auth';
 import type {
   CreditTrackingStatus,
+  DocumentVerificationStatus,
+  FinalOutcomeStatus,
+  ManagerNavKey,
+  OfficerNavKey,
+  PaymentCompanySubRole,
   RefundRecord,
   StoreProfile,
   StoreRegistration,
   StoreStaffNavKey,
-  SupportNavKey,
 } from './types/refund';
 import { PortalLandingPage } from './components/auth/PortalLandingPage';
 import { PortalLoginPage } from './components/auth/PortalLoginPage';
@@ -27,15 +33,28 @@ import { OverviewView } from './components/views/OverviewView';
 import { RefundListView } from './components/views/RefundListView';
 import { PendingInfoView } from './components/views/PendingInfoView';
 import { RegisterRefundView } from './components/views/RegisterRefundView';
-import { SupportSidebar } from './components/support/SupportSidebar';
-import { SupportHeader } from './components/support/SupportHeader';
-import { SupportOverviewView } from './components/support/SupportOverviewView';
-import { SupportCasesView } from './components/support/SupportCasesView';
-import { SupportEvidenceView } from './components/support/SupportEvidenceView';
-import { SupportBankTrackingView } from './components/support/SupportBankTrackingView';
-import { SupportCreditTrackingView } from './components/support/SupportCreditTrackingView';
-import { SupportCaseDrawer } from './components/support/SupportCaseDrawer';
 import { StoreRegistrationsView } from './components/support/StoreRegistrationsView';
+import { PaymentCompanyPortalSelector } from './components/payment-company/PaymentCompanyPortalSelector';
+import { PaymentCompanyDevBar } from './components/payment-company/PaymentCompanyDevBar';
+import { ManagerSidebar } from './components/manager/ManagerSidebar';
+import { ManagerHeader } from './components/manager/ManagerHeader';
+import { ManagerOverviewView } from './components/manager/ManagerOverviewView';
+import { ManagerIncomingView } from './components/manager/ManagerIncomingView';
+import { ManagerAssignView } from './components/manager/ManagerAssignView';
+import { ManagerUpdatesView } from './components/manager/ManagerUpdatesView';
+import { ManagerVerificationView } from './components/manager/ManagerVerificationView';
+import { ManagerCommunicationsView } from './components/manager/ManagerCommunicationsView';
+import { ManagerActivityHistoryView } from './components/manager/ManagerActivityHistoryView';
+import { ManagerCaseDrawer } from './components/manager/ManagerCaseDrawer';
+import { OfficerSidebar } from './components/officer/OfficerSidebar';
+import { OfficerHeader } from './components/officer/OfficerHeader';
+import { OfficerOverviewView } from './components/officer/OfficerOverviewView';
+import { OfficerAssignedCasesView } from './components/officer/OfficerAssignedCasesView';
+import { OfficerDocumentsView } from './components/officer/OfficerDocumentsView';
+import { OfficerBankCoordinationView } from './components/officer/OfficerBankCoordinationView';
+import { OfficerRefundTrackingView } from './components/officer/OfficerRefundTrackingView';
+import { OfficerSubmitVerificationView } from './components/officer/OfficerSubmitVerificationView';
+import { OfficerCaseDrawer, type OfficerDrawerTab } from './components/officer/OfficerCaseDrawer';
 import { BankSidebar, type BankNavKey } from './components/bank/BankSidebar';
 import { BankHeader } from './components/bank/BankHeader';
 import { BankOverviewView } from './components/bank/BankOverviewView';
@@ -84,11 +103,18 @@ export default function App() {
   const [storeMobileOpen, setStoreMobileOpen] = useState(false);
   const [selectedStoreCase, setSelectedStoreCase] = useState<RefundRecord | null>(null);
 
-  // PaySorter Support UI state
-  const [supportNav, setSupportNav] = useState<SupportNavKey>('overview');
+  // PaySorter Payment Company split UI state (Manager & Supporting Officer)
+  const [pcSubRole, setPcSubRole] = useState<PaymentCompanySubRole | null>(null);
   const [activeOfficerId, setActiveOfficerId] = useState<string>(SUPPORT_OFFICERS[0].id);
-  const [supportMobileOpen, setSupportMobileOpen] = useState(false);
-  const [selectedSupportCase, setSelectedSupportCase] = useState<RefundRecord | null>(null);
+  const [managerNav, setManagerNav] = useState<ManagerNavKey>('overview');
+  const [managerMobileOpen, setManagerMobileOpen] = useState(false);
+  const [selectedManagerCase, setSelectedManagerCase] = useState<RefundRecord | null>(null);
+  const [officerNav, setOfficerNav] = useState<OfficerNavKey>('overview');
+  const [officerMobileOpen, setOfficerMobileOpen] = useState(false);
+  const [selectedOfficerCase, setSelectedOfficerCase] = useState<RefundRecord | null>(null);
+  const [officerDrawerTab, setOfficerDrawerTab] = useState<OfficerDrawerTab>('review');
+  const [pcEnteringRole, setPcEnteringRole] = useState<PaymentCompanySubRole | null>(null);
+  const [pcError, setPcError] = useState<string | null>(null);
   const [storeRegistrations, setStoreRegistrations] = useState<StoreRegistration[]>([]);
   const [registrationsLoading, setRegistrationsLoading] = useState(false);
 
@@ -152,7 +178,16 @@ export default function App() {
           setDevPreviewEnabled(false);
         }
         if (authRes.ok && authRes.data.authenticated && authRes.data.user) {
-          setCurrentUser(authRes.data.user);
+          const loadedUser = authRes.data.user;
+          setCurrentUser(loadedUser);
+          if (loadedUser.portal === 'payment-company') {
+            if (loadedUser.paymentCompanyRole === 'manager' || loadedUser.paymentCompanyRole === 'officer') {
+              setPcSubRole(loadedUser.paymentCompanyRole);
+            }
+            if (loadedUser.officerId) {
+              setActiveOfficerId(loadedUser.officerId);
+            }
+          }
         } else {
           setCurrentUser(null);
         }
@@ -167,7 +202,11 @@ export default function App() {
 
   const getCacheKeyForUser = useCallback((user: AuthUser): string => {
     if (user.portal === 'store') return `store:${user.storeId ?? ''}`;
-    if (user.portal === 'payment-company') return `payment-company:${user.paymentCompanyId ?? ''}`;
+    if (user.portal === 'payment-company') {
+      const subRole = user.paymentCompanyRole ?? 'default';
+      const off = user.officerId ?? '';
+      return `payment-company:${user.paymentCompanyId ?? ''}:${subRole}:${off}`;
+    }
     return `bank:${user.bankId ?? ''}`;
   }, []);
 
@@ -222,14 +261,34 @@ export default function App() {
       refreshStoreRegistrations();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser?.id, currentUser?.role, currentUser?.storeId, currentUser?.paymentCompanyId, currentUser?.bankId]);
+  }, [
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.storeId,
+    currentUser?.paymentCompanyId,
+    currentUser?.paymentCompanyRole,
+    currentUser?.officerId,
+    currentUser?.bankId,
+  ]);
 
   const enterDevPreview = useCallback(
     async (
       portal: PortalSlug,
-      overrides?: { storeId?: string; paymentCompanyId?: string; bankId?: string }
+      overrides?: {
+        storeId?: string;
+        paymentCompanyId?: string;
+        bankId?: string;
+        paymentCompanyRole?: PaymentCompanySubRole;
+        officerId?: string;
+        officerName?: string;
+        showPcSelector?: boolean;
+      }
     ): Promise<boolean> => {
       setDevError(null);
+      setPcError(null);
+      if (overrides?.paymentCompanyRole) {
+        setPcEnteringRole(overrides.paymentCompanyRole);
+      }
       setDevEnteringPortal(portal);
       if (overrides) {
         setDevSwitchingEntity(true);
@@ -237,17 +296,38 @@ export default function App() {
       const storeId = overrides?.storeId ?? (devStoreId || undefined);
       const paymentCompanyId = overrides?.paymentCompanyId ?? (devCompanyId || undefined);
       const bankId = overrides?.bankId ?? (devBankId || undefined);
+      const paymentCompanyRole =
+        portal === 'payment-company'
+          ? overrides?.paymentCompanyRole ?? pcSubRole ?? 'manager'
+          : undefined;
+      const targetOfficerId =
+        portal === 'payment-company' && paymentCompanyRole === 'officer'
+          ? overrides?.officerId ?? activeOfficerId
+          : undefined;
+      const targetOfficerObj = targetOfficerId
+        ? SUPPORT_OFFICERS.find((o) => o.id === targetOfficerId) ?? SUPPORT_OFFICERS[0]
+        : undefined;
 
       try {
         const res = await apiRequest<{ ok: boolean; user?: AuthUser; message?: string }>(
           '/api/dev-preview/enter',
           {
             method: 'POST',
-            body: JSON.stringify({ portal, storeId, paymentCompanyId, bankId }),
+            body: JSON.stringify({
+              portal,
+              storeId,
+              paymentCompanyId,
+              bankId,
+              paymentCompanyRole,
+              officerId: targetOfficerObj?.id,
+              officerName: targetOfficerObj?.name,
+            }),
           }
         );
         if (!res.ok || !res.data.ok || !res.data.user) {
-          setDevError(res.data.message ?? 'Could not open preview portal.');
+          const msg = res.data.message ?? 'Could not open preview portal.';
+          setDevError(msg);
+          setPcError(msg);
           return false;
         }
         const nextUser = res.data.user;
@@ -256,27 +336,45 @@ export default function App() {
           setDevCompanyId(nextUser.paymentCompanyId);
         }
         if (nextUser.bankId && portal === 'bank') setDevBankId(nextUser.bankId);
+        if (portal === 'payment-company') {
+          if (overrides?.showPcSelector) {
+            setPcSubRole(null);
+          } else if (overrides?.paymentCompanyRole) {
+            setPcSubRole(overrides.paymentCompanyRole);
+          } else if (nextUser.paymentCompanyRole === 'manager' || nextUser.paymentCompanyRole === 'officer') {
+            setPcSubRole(nextUser.paymentCompanyRole);
+          }
+          if (targetOfficerObj) {
+            setActiveOfficerId(targetOfficerObj.id);
+          }
+        }
         setCurrentUser(nextUser);
         setSelectedStoreCase(null);
-        setSelectedSupportCase(null);
+        setSelectedManagerCase(null);
+        setSelectedOfficerCase(null);
         setSelectedBankCase(null);
         navigate(PORTAL_CONFIG[portal].dashboardRoute, false);
         return true;
       } catch {
-        setDevError('Unable to reach server to open preview portal.');
+        const msg = 'Unable to reach server to open preview portal.';
+        setDevError(msg);
+        setPcError(msg);
         return false;
       } finally {
         setDevEnteringPortal(null);
+        setPcEnteringRole(null);
         setDevSwitchingEntity(false);
       }
     },
-    [devStoreId, devCompanyId, devBankId, navigate]
+    [devStoreId, devCompanyId, devBankId, pcSubRole, activeOfficerId, navigate]
   );
 
   const handleSwitchPortal = useCallback(() => {
     setDevError(null);
+    setPcError(null);
     setStoreMobileOpen(false);
-    setSupportMobileOpen(false);
+    setManagerMobileOpen(false);
+    setOfficerMobileOpen(false);
     setBankMobileOpen(false);
     navigate('/');
   }, [navigate]);
@@ -308,20 +406,27 @@ export default function App() {
   useEffect(() => {
     if (!authChecked || !devPreviewEnabled || route.kind !== 'portal') return;
     if (devEnteringPortal) return;
+    if (route.portal === 'payment-company' && !pcSubRole) return;
     if (!currentUser || currentUser.portal !== route.portal) {
       void enterDevPreview(route.portal);
     }
-  }, [authChecked, devPreviewEnabled, route, currentUser, devEnteringPortal, enterDevPreview]);
+  }, [authChecked, devPreviewEnabled, route, currentUser, devEnteringPortal, pcSubRole, enterDevPreview]);
 
   const handleAuthenticated = useCallback(
     (user: AuthUser) => {
       setCurrentUser(user);
       setStoreNav('overview');
-      setSupportNav('overview');
+      setManagerNav('overview');
+      setOfficerNav('overview');
       setBankNav('overview');
       setSelectedStoreCase(null);
-      setSelectedSupportCase(null);
+      setSelectedManagerCase(null);
+      setSelectedOfficerCase(null);
       setSelectedBankCase(null);
+      if (user.portal === 'payment-company') {
+        setPcSubRole(user.paymentCompanyRole ?? 'manager');
+        if (user.officerId) setActiveOfficerId(user.officerId);
+      }
       navigate(PORTAL_CONFIG[user.portal].dashboardRoute, true);
     },
     [navigate]
@@ -333,8 +438,10 @@ export default function App() {
     clearRefundCache();
     setRecords([]);
     setSelectedStoreCase(null);
-    setSelectedSupportCase(null);
+    setSelectedManagerCase(null);
+    setSelectedOfficerCase(null);
     setSelectedBankCase(null);
+    setPcSubRole(null);
     navigate('/', true);
   }, [navigate]);
 
@@ -353,24 +460,21 @@ export default function App() {
         return sorted;
       });
       setSelectedStoreCase((prev) => (prev?.caseId === updated.caseId ? updated : prev));
-      setSelectedSupportCase((prev) => (prev?.caseId === updated.caseId ? updated : prev));
+      setSelectedManagerCase((prev) => (prev?.caseId === updated.caseId ? updated : prev));
+      setSelectedOfficerCase((prev) => (prev?.caseId === updated.caseId ? updated : prev));
       setSelectedBankCase((prev) => (prev?.caseId === updated.caseId ? updated : prev));
     },
     [currentUser, getCacheKeyForUser]
   );
 
-  // Support handlers (backed by strict server RBAC)
+  // Payment Company Manager & Supporting Officer handlers (strictly RBAC-enforced server-side)
   const handleAssignOfficer = useCallback(
-    async (caseId: string, officerName: string) => {
-      const res = await refundApi.assignOfficer(caseId, officerName);
-      if (res.ok) syncUpdatedRecord(res.data);
-    },
-    [syncUpdatedRecord]
-  );
-
-  const handleAddInternalNote = useCallback(
-    async (caseId: string, content: string): Promise<{ ok: boolean; message?: string }> => {
-      const res = await refundApi.addInternalNote(caseId, content);
+    async (
+      caseId: string,
+      officerName: string,
+      officerId?: string
+    ): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.assignOfficer(caseId, officerName, officerId);
       if (res.ok) {
         syncUpdatedRecord(res.data);
         return { ok: true };
@@ -380,9 +484,9 @@ export default function App() {
     [syncUpdatedRecord]
   );
 
-  const handleToggleFlag = useCallback(
-    async (caseId: string, flagged: boolean, reason: string): Promise<{ ok: boolean; message?: string }> => {
-      const res = await refundApi.toggleFlag(caseId, flagged, reason);
+  const handleAddInternalNote = useCallback(
+    async (caseId: string, content: string): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.addInternalNote(caseId, content);
       if (res.ok) {
         syncUpdatedRecord(res.data);
         return { ok: true };
@@ -405,16 +509,20 @@ export default function App() {
   );
 
   const handleVerifyDocument = useCallback(
-    async (caseId: string, documentId: string, verified: boolean) => {
-      const res = await refundApi.verifyDocument(caseId, documentId, verified);
-      if (res.ok) syncUpdatedRecord(res.data);
-    },
-    [syncUpdatedRecord]
-  );
-
-  const handleForwardToBank = useCallback(
-    async (caseId: string, docIds: string[]): Promise<{ ok: boolean; message?: string }> => {
-      const res = await refundApi.forwardToBank(caseId, docIds);
+    async (
+      caseId: string,
+      documentId: string,
+      verified: boolean,
+      verificationStatus?: DocumentVerificationStatus,
+      verificationNote?: string
+    ): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.verifyDocument(
+        caseId,
+        documentId,
+        verified,
+        verificationStatus,
+        verificationNote
+      );
       if (res.ok) {
         syncUpdatedRecord(res.data);
         return { ok: true };
@@ -424,9 +532,69 @@ export default function App() {
     [syncUpdatedRecord]
   );
 
-  const handleCommunicateDecision = useCallback(
-    async (caseId: string, message: string): Promise<{ ok: boolean; message?: string }> => {
-      const res = await refundApi.communicateDecision(caseId, message);
+  const handleForwardToBank = useCallback(
+    async (
+      caseId: string,
+      docIds: string[],
+      bankId?: string
+    ): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.forwardToBank(caseId, docIds, bankId);
+      if (res.ok) {
+        syncUpdatedRecord(res.data);
+        return { ok: true };
+      }
+      return { ok: false, message: res.message };
+    },
+    [syncUpdatedRecord]
+  );
+
+  const handleAddOfficerTrackingNote = useCallback(
+    async (caseId: string, note: string): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.addOfficerTrackingNote(caseId, note);
+      if (res.ok) {
+        syncUpdatedRecord(res.data);
+        return { ok: true };
+      }
+      return { ok: false, message: res.message };
+    },
+    [syncUpdatedRecord]
+  );
+
+  const handleSubmitForManagerVerification = useCallback(
+    async (caseId: string, summaryOfWork: string): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.submitForManagerVerification(caseId, summaryOfWork);
+      if (res.ok) {
+        syncUpdatedRecord(res.data);
+        return { ok: true };
+      }
+      return { ok: false, message: res.message };
+    },
+    [syncUpdatedRecord]
+  );
+
+  const handleManagerVerifyOutcome = useCallback(
+    async (
+      caseId: string,
+      outcome: FinalOutcomeStatus,
+      notes: string
+    ): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.managerVerifyOutcome(caseId, outcome, notes);
+      if (res.ok) {
+        syncUpdatedRecord(res.data);
+        return { ok: true };
+      }
+      return { ok: false, message: res.message };
+    },
+    [syncUpdatedRecord]
+  );
+
+  const handleManagerCommunicateFinal = useCallback(
+    async (
+      caseId: string,
+      outcomeStatus: FinalOutcomeStatus,
+      message: string
+    ): Promise<{ ok: boolean; message?: string }> => {
+      const res = await refundApi.managerCommunicateFinal(caseId, outcomeStatus, message);
       if (res.ok) {
         syncUpdatedRecord(res.data);
         return { ok: true };
@@ -557,8 +725,35 @@ export default function App() {
           onChangePaymentCompanyId={setDevCompanyId}
           onChangeBankId={setDevBankId}
           onOpenPortal={(portal) => {
+            if (portal === 'payment-company') {
+              setPcSubRole(null);
+              setPcError(null);
+              navigate(PORTAL_CONFIG['payment-company'].dashboardRoute, false);
+              return;
+            }
             void enterDevPreview(portal);
           }}
+        />
+      );
+    }
+    if (route.kind === 'portal' && route.portal === 'payment-company' && !pcSubRole) {
+      return (
+        <PaymentCompanyPortalSelector
+          options={devOptions}
+          selectedPaymentCompanyId={devCompanyId}
+          selectedOfficerId={activeOfficerId}
+          enteringRole={pcEnteringRole}
+          errorMessage={pcError}
+          onChangePaymentCompanyId={setDevCompanyId}
+          onChangeOfficerId={setActiveOfficerId}
+          onSelectRole={(role) => {
+            void enterDevPreview('payment-company', {
+              paymentCompanyId: devCompanyId || undefined,
+              paymentCompanyRole: role,
+              officerId: role === 'officer' ? activeOfficerId : undefined,
+            });
+          }}
+          onBackToMainSelector={handleSwitchPortal}
         />
       );
     }
@@ -624,8 +819,13 @@ export default function App() {
     const storeRecords = records.filter((r) => r.storeBranchId === activeStore.storeId);
     const metrics = computeRefundMetrics(storeRecords);
     const recentRecords = storeRecords.slice(0, 6);
-    const pendingInfoRecords = storeRecords.filter((r) => r.status === 'pending_info');
-    const historyRecords = storeRecords.filter((r) => r.status === 'completed');
+    const pendingInfoRecords = storeRecords.filter(
+      (r) => !isBankRejected(r) && deriveOverallRefundStatus(r).key === 'action_required'
+    );
+    const historyRecords = storeRecords.filter((r) => {
+      const key = deriveOverallRefundStatus(r).key;
+      return key === 'completed' || key === 'rejected';
+    });
 
     return (
       <div className="min-h-screen flex text-slate-900">
@@ -711,9 +911,9 @@ export default function App() {
                 {storeNav === 'history' && (
                   <RefundListView
                     title="Refund History"
-                    description={`Completed refund cases settled by Bank Operations for ${activeStore.storeName} (${activeStore.storeId}).`}
+                    description={`Completed and rejected refund cases finalized by Bank Operations for ${activeStore.storeName} (${activeStore.storeId}).`}
                     records={historyRecords}
-                    emptyMessage={`No completed refunds have been recorded for ${activeStore.storeName} yet.`}
+                    emptyMessage={`No finalized refunds have been recorded for ${activeStore.storeName} yet.`}
                     onSelectCase={setSelectedStoreCase}
                   />
                 )}
@@ -732,10 +932,171 @@ export default function App() {
     );
   }
 
-  // ---- PORTAL 2: PAYMENT COMPANY PORTAL (PAYSORTER SUPPORT) ----
+  // ---- PORTAL 2: PAYMENT COMPANY (MANAGER & SUPPORTING OFFICER PORTALS) ----
   if (currentUser.role === 'support_agent') {
-    const flaggedCount = records.filter((r) => r.flagged).length;
-    const pendingReviewCount = records.filter((r) => r.status === 'pending_review').length;
+    const resolvedSubRole: PaymentCompanySubRole =
+      pcSubRole ?? currentUser.paymentCompanyRole ?? 'manager';
+
+    const switchPcSubRole = (nextRole: PaymentCompanySubRole, nextOfficerId?: string) => {
+      const targetOfficerId = nextOfficerId ?? activeOfficerId;
+      if (nextOfficerId) setActiveOfficerId(nextOfficerId);
+      setSelectedManagerCase(null);
+      setSelectedOfficerCase(null);
+      void enterDevPreview('payment-company', {
+        paymentCompanyId: currentUser.paymentCompanyId ?? (devCompanyId || undefined),
+        paymentCompanyRole: nextRole,
+        officerId: nextRole === 'officer' ? targetOfficerId : undefined,
+      });
+    };
+
+    const switchPcCompany = (companyId: string) => {
+      setDevCompanyId(companyId);
+      void enterDevPreview('payment-company', {
+        paymentCompanyId: companyId,
+        paymentCompanyRole: resolvedSubRole,
+        officerId: resolvedSubRole === 'officer' ? activeOfficerId : undefined,
+      });
+    };
+
+    if (resolvedSubRole === 'officer') {
+      const assignedCases = records;
+      const docsToVerifyCount = assignedCases.reduce((count, r) => {
+        const docs = [
+          ...(r.supportingDocuments ?? []),
+          ...(r.infoResponses ?? []).flatMap((ir) => ir.documents),
+        ];
+        return (
+          count +
+          docs.filter((d) => {
+            const s = d.verificationStatus ?? (d.verifiedBySupport ? 'verified' : 'pending');
+            return s !== 'verified';
+          }).length
+        );
+      }, 0);
+      const readyForVerificationCount = assignedCases.filter(
+        (r) => !r.managerVerification
+      ).length;
+
+      const openOfficerCaseWithTab = (record: RefundRecord, tab: OfficerDrawerTab = 'review') => {
+        setOfficerDrawerTab(tab);
+        setSelectedOfficerCase(record);
+      };
+
+      return (
+        <div className="min-h-screen flex text-slate-900">
+          <OfficerSidebar
+            activeNav={officerNav}
+            activeOfficer={activeOfficer}
+            paymentCompanyId={currentUser.paymentCompanyId}
+            paymentCompanyName={currentUser.paymentCompanyName}
+            assignedCount={assignedCases.length}
+            docsToVerifyCount={docsToVerifyCount}
+            readyForVerificationCount={readyForVerificationCount}
+            mobileOpen={officerMobileOpen}
+            onSelectNav={(nav) => {
+              setOfficerNav(nav);
+              setOfficerMobileOpen(false);
+            }}
+            onChangeOfficer={(id) => switchPcSubRole('officer', id)}
+            onCloseMobile={() => setOfficerMobileOpen(false)}
+            onSwitchToManager={() => switchPcSubRole('manager')}
+            onSwitchPortal={handleSwitchPortal}
+          />
+
+          <div className="flex-1 min-w-0 flex flex-col">
+            {devPreviewEnabled && (
+              <PaymentCompanyDevBar
+                activeSubRole="officer"
+                activeOfficerId={activeOfficerId}
+                activePaymentCompanyId={currentUser.paymentCompanyId}
+                options={devOptions}
+                switching={devSwitchingEntity}
+                onSwitchSubRole={switchPcSubRole}
+                onSwitchCompany={switchPcCompany}
+                onOpenRoleSelector={() => setPcSubRole(null)}
+                onSwitchMainPortal={handleSwitchPortal}
+              />
+            )}
+            <OfficerHeader
+              activeNav={officerNav}
+              activeOfficer={activeOfficer}
+              paymentCompanyName={currentUser.paymentCompanyName}
+              onOpenMobileMenu={() => setOfficerMobileOpen(true)}
+            />
+
+            <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-8 py-6 sm:py-8">
+              {dataLoading && records.length === 0 ? (
+                <p className="text-sm text-slate-500">Loading assigned refund cases...</p>
+              ) : (
+                <>
+                  {officerNav === 'overview' && (
+                    <OfficerOverviewView
+                      records={assignedCases}
+                      activeOfficer={activeOfficer}
+                      onSelectCase={(r) => openOfficerCaseWithTab(r, 'review')}
+                      onNavigate={setOfficerNav}
+                    />
+                  )}
+                  {officerNav === 'assigned_cases' && (
+                    <OfficerAssignedCasesView
+                      records={assignedCases}
+                      activeOfficer={activeOfficer}
+                      onSelectCase={(r) => openOfficerCaseWithTab(r, 'review')}
+                    />
+                  )}
+                  {officerNav === 'documents' && (
+                    <OfficerDocumentsView
+                      records={assignedCases}
+                      onVerifyDocument={handleVerifyDocument}
+                      onSelectCase={(r) => openOfficerCaseWithTab(r, 'documents')}
+                    />
+                  )}
+                  {officerNav === 'bank_coordination' && (
+                    <OfficerBankCoordinationView
+                      records={assignedCases}
+                      onOpenBankTab={(r) => openOfficerCaseWithTab(r, 'bank')}
+                    />
+                  )}
+                  {officerNav === 'refund_tracking' && (
+                    <OfficerRefundTrackingView
+                      records={assignedCases}
+                      onOpenTrackingTab={(r) => openOfficerCaseWithTab(r, 'tracking')}
+                    />
+                  )}
+                  {officerNav === 'submit_verification' && (
+                    <OfficerSubmitVerificationView
+                      records={assignedCases}
+                      onOpenSubmitTab={(r) => openOfficerCaseWithTab(r, 'submit_verification')}
+                    />
+                  )}
+                </>
+              )}
+            </main>
+          </div>
+
+          <OfficerCaseDrawer
+            record={selectedOfficerCase}
+            initialTab={officerDrawerTab}
+            activeOfficer={activeOfficer}
+            onAddInternalNote={handleAddInternalNote}
+            onRequestInfo={handleRequestStoreInfo}
+            onVerifyDocument={handleVerifyDocument}
+            onForwardToBank={handleForwardToBank}
+            onAddTrackingNote={handleAddOfficerTrackingNote}
+            onSubmitForVerification={handleSubmitForManagerVerification}
+            onClose={() => setSelectedOfficerCase(null)}
+          />
+        </div>
+      );
+    }
+
+    // MANAGER PORTAL
+    const unassignedCount = records.filter(
+      (r) => !r.assignedOfficerId && !r.assignedSupportOfficer
+    ).length;
+    const awaitingVerificationCount = records.filter(
+      (r) => r.managerVerification?.status === 'pending_verification'
+    ).length;
     const pendingRegistrationsCount = storeRegistrations.filter(
       (r) => r.registrationStatus === 'pending_verification'
     ).length;
@@ -798,93 +1159,99 @@ export default function App() {
 
     return (
       <div className="min-h-screen flex text-slate-900">
-        <SupportSidebar
-          activeNav={supportNav}
-          activeOfficer={activeOfficer}
-          userEmail={currentUser.email}
+        <ManagerSidebar
+          activeNav={managerNav}
           paymentCompanyId={currentUser.paymentCompanyId}
           paymentCompanyName={currentUser.paymentCompanyName}
-          flaggedCount={flaggedCount}
-          pendingReviewCount={pendingReviewCount}
+          managerName={currentUser.name}
+          unassignedCount={unassignedCount}
+          awaitingVerificationCount={awaitingVerificationCount}
           pendingRegistrationsCount={pendingRegistrationsCount}
-          mobileOpen={supportMobileOpen}
+          mobileOpen={managerMobileOpen}
           onSelectNav={(nav) => {
-            setSupportNav(nav);
-            setSupportMobileOpen(false);
+            setManagerNav(nav);
+            setManagerMobileOpen(false);
             if (nav === 'store_registrations') {
               refreshStoreRegistrations();
             }
           }}
-          onChangeOfficer={setActiveOfficerId}
-          onLogout={handleLogout}
-          onCloseMobile={() => setSupportMobileOpen(false)}
-          devPreviewEnabled={devPreviewEnabled}
+          onCloseMobile={() => setManagerMobileOpen(false)}
+          onSwitchToOfficer={() => switchPcSubRole('officer', activeOfficerId)}
           onSwitchPortal={handleSwitchPortal}
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
           {devPreviewEnabled && (
-            <DevPreviewBar
-              portal="payment-company"
-              options={devOptions}
+            <PaymentCompanyDevBar
+              activeSubRole="manager"
+              activeOfficerId={activeOfficerId}
               activePaymentCompanyId={currentUser.paymentCompanyId}
+              options={devOptions}
               switching={devSwitchingEntity}
-              onSwitchEntity={(next) => {
-                void enterDevPreview('payment-company', next);
-              }}
-              onSwitchPortal={handleSwitchPortal}
+              onSwitchSubRole={switchPcSubRole}
+              onSwitchCompany={switchPcCompany}
+              onOpenRoleSelector={() => setPcSubRole(null)}
+              onSwitchMainPortal={handleSwitchPortal}
             />
           )}
-          <SupportHeader
-            activeNav={supportNav}
-            onOpenMobileMenu={() => setSupportMobileOpen(true)}
-            onLogout={handleLogout}
-            devPreviewEnabled={devPreviewEnabled}
-            onSwitchPortal={handleSwitchPortal}
+          <ManagerHeader
+            activeNav={managerNav}
+            paymentCompanyName={currentUser.paymentCompanyName}
+            onOpenMobileMenu={() => setManagerMobileOpen(true)}
           />
 
           <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-8 py-6 sm:py-8">
-            {dataLoading && records.length === 0 && supportNav !== 'store_registrations' ? (
+            {dataLoading && records.length === 0 && managerNav !== 'store_registrations' ? (
               <p className="text-sm text-slate-500">Loading central refund records...</p>
             ) : (
               <>
-                {supportNav === 'overview' && (
-                  <SupportOverviewView
+                {managerNav === 'overview' && (
+                  <ManagerOverviewView
                     records={records}
-                    onSelectCase={setSelectedSupportCase}
-                    onNavigate={setSupportNav}
+                    onSelectCase={setSelectedManagerCase}
+                    onNavigate={setManagerNav}
                   />
                 )}
-                {supportNav === 'cases' && (
-                  <SupportCasesView
+                {managerNav === 'incoming' && (
+                  <ManagerIncomingView
                     records={records}
-                    paymentCompanyId={currentUser.paymentCompanyId}
-                    paymentCompanyName={currentUser.paymentCompanyName}
-                    onSelectCase={setSelectedSupportCase}
+                    onSelectCase={setSelectedManagerCase}
                   />
                 )}
-                {supportNav === 'evidence' && (
-                  <SupportEvidenceView
+                {managerNav === 'assign' && (
+                  <ManagerAssignView
                     records={records}
-                    onVerifyDocument={handleVerifyDocument}
-                    onSelectCase={setSelectedSupportCase}
+                    onAssignOfficer={handleAssignOfficer}
+                    onSelectCase={setSelectedManagerCase}
                   />
                 )}
-                {supportNav === 'bank_tracking' && (
-                  <SupportBankTrackingView
+                {managerNav === 'officer_updates' && (
+                  <ManagerUpdatesView
                     records={records}
-                    paymentCompanyId={currentUser.paymentCompanyId}
-                    paymentCompanyName={currentUser.paymentCompanyName}
-                    onSelectCase={setSelectedSupportCase}
+                    onSelectCase={setSelectedManagerCase}
                   />
                 )}
-                {supportNav === 'credit_tracking' && (
-                  <SupportCreditTrackingView
+                {managerNav === 'verification' && (
+                  <ManagerVerificationView
                     records={records}
-                    onSelectCase={setSelectedSupportCase}
+                    onVerifyOutcome={handleManagerVerifyOutcome}
+                    onSelectCase={setSelectedManagerCase}
                   />
                 )}
-                {supportNav === 'store_registrations' && (
+                {managerNav === 'communications' && (
+                  <ManagerCommunicationsView
+                    records={records}
+                    onCommunicateFinal={handleManagerCommunicateFinal}
+                    onSelectCase={setSelectedManagerCase}
+                  />
+                )}
+                {managerNav === 'activity_history' && (
+                  <ManagerActivityHistoryView
+                    records={records}
+                    onSelectCase={setSelectedManagerCase}
+                  />
+                )}
+                {managerNav === 'store_registrations' && (
                   <StoreRegistrationsView
                     registrations={storeRegistrations}
                     loading={registrationsLoading}
@@ -898,17 +1265,14 @@ export default function App() {
           </main>
         </div>
 
-        <SupportCaseDrawer
-          record={selectedSupportCase}
-          activeOfficer={activeOfficer}
+        <ManagerCaseDrawer
+          record={selectedManagerCase}
+          allRecords={records}
           onAssignOfficer={handleAssignOfficer}
-          onAddInternalNote={handleAddInternalNote}
-          onToggleFlag={handleToggleFlag}
-          onRequestInfo={handleRequestStoreInfo}
-          onVerifyDocument={handleVerifyDocument}
-          onForwardToBank={handleForwardToBank}
-          onCommunicateDecision={handleCommunicateDecision}
-          onClose={() => setSelectedSupportCase(null)}
+          onAddNote={handleAddInternalNote}
+          onVerifyOutcome={handleManagerVerifyOutcome}
+          onCommunicateFinal={handleManagerCommunicateFinal}
+          onClose={() => setSelectedManagerCase(null)}
         />
       </div>
     );

@@ -13,6 +13,9 @@ export interface AuthUser {
   storeCity?: string;
   paymentCompanyId?: string;
   paymentCompanyName?: string;
+  paymentCompanyRole?: 'manager' | 'officer';
+  officerId?: string;
+  officerName?: string;
   desk?: string;
   bankId?: string;
   bankInstitution?: string;

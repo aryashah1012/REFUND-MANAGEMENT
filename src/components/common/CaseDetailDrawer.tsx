@@ -21,9 +21,13 @@ import {
   formatDate,
   formatDateTime,
   formatFileSize,
+  getBankResponseTimestamp,
+  isBankRejected,
 } from '../../services/refundRepository';
 import { getBankById, getPaymentCompanyById } from '../../data/entities';
 import { StatusIndicator } from './StatusIndicator';
+import { BankReviewBadge } from './BankReviewBadge';
+import { CreditStatusBadge } from './CreditStatusBadge';
 import { InfoResponseForm } from './InfoResponseForm';
 import { DocumentPreviewModal } from './DocumentPreviewModal';
 
@@ -103,7 +107,7 @@ export function CaseDetailDrawer({
           <div>
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <span className="font-mono font-semibold text-slate-900">{record.caseId}</span>
-              <StatusIndicator status={record.status} />
+              <StatusIndicator record={record} />
             </div>
             <h2
               id="case-detail-heading"
@@ -130,7 +134,102 @@ export function CaseDetailDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
-          {record.status === 'pending_info' && record.requestedInformation && (
+          <section className="rounded-2xl bg-slate-50/90 border border-slate-200/80 p-4 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Refund Status Overview
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-xl bg-white border border-slate-200/80 p-3 space-y-1.5">
+                <span className="text-slate-500 block">Bank Decision</span>
+                <BankReviewBadge record={record} />
+                {getBankResponseTimestamp(record) && (
+                  <p className="font-mono text-[11px] text-slate-500">
+                    Responded: {formatDateTime(getBankResponseTimestamp(record)!)}
+                  </p>
+                )}
+                {record.bankTracking?.bankResponseCode && (
+                  <p className="font-mono text-[11px] text-slate-600">
+                    Code: {record.bankTracking.bankResponseCode}
+                  </p>
+                )}
+                {isBankRejected(record) && record.bankTracking?.rejectionReason && (
+                  <p className="text-[11px] text-rose-700 leading-relaxed pt-1">
+                    <strong>Reason:</strong> {record.bankTracking.rejectionReason}
+                  </p>
+                )}
+              </div>
+              <div className="rounded-xl bg-white border border-slate-200/80 p-3 space-y-1.5">
+                <span className="text-slate-500 block">Overall Refund Status</span>
+                <StatusIndicator record={record} />
+                {isBankRejected(record) && (
+                  <p className="text-[11px] text-rose-700">
+                    Refund rejected by the bank.
+                  </p>
+                )}
+              </div>
+              <div className="rounded-xl bg-white border border-slate-200/80 p-3 space-y-1.5">
+                <span className="text-slate-500 block">Credit Stage</span>
+                <CreditStatusBadge record={record} />
+                {isBankRejected(record) ? (
+                  <p className="text-[11px] text-slate-500">
+                    Initiation and credit processing are not applicable for rejected refunds.
+                  </p>
+                ) : (
+                  <>
+                    {record.initiationTracking?.initiated && (
+                      <p className="font-mono text-[11px] text-slate-600">
+                        Init Ref: {record.initiationTracking.refundTransactionReference ?? '—'}
+                        {record.initiationTracking.initiationTimestamp && (
+                          <span className="block text-[10px] text-slate-400">
+                            {formatDateTime(record.initiationTracking.initiationTimestamp)}
+                          </span>
+                        )}
+                      </p>
+                    )}
+                    {record.creditTracking?.status === 'credited' && (
+                      <p className="font-mono text-[11px] text-teal-800">
+                        {record.creditTracking.creditedAmount != null &&
+                          `${formatCurrency(record.creditTracking.creditedAmount, record.currency)} · `}
+                        Ref: {record.creditTracking.paymentProviderConfirmationRef ?? '—'}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {record.finalStoreCommunication && (
+            <section
+              className={`rounded-2xl border p-4 space-y-1.5 ${
+                record.finalStoreCommunication.outcomeStatus === 'completed'
+                  ? 'bg-teal-50/90 border-teal-200 text-teal-950'
+                  : record.finalStoreCommunication.outcomeStatus === 'rejected'
+                    ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                    : record.finalStoreCommunication.outcomeStatus === 'delayed'
+                      ? 'bg-amber-50/90 border-amber-200 text-amber-950'
+                      : 'bg-indigo-50/90 border-indigo-200 text-indigo-950'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Final Outcome Update ({record.finalStoreCommunication.outcomeStatus.toUpperCase()})
+                  </span>
+                </span>
+                <span className="font-mono text-[11px] font-normal opacity-80">
+                  {formatDateTime(record.finalStoreCommunication.sentAt)}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed">{record.finalStoreCommunication.message}</p>
+              <p className="text-[11px] opacity-80">
+                Communicated by {record.finalStoreCommunication.sentByManager}
+              </p>
+            </section>
+          )}
+
+          {!isBankRejected(record) && record.status === 'pending_info' && record.requestedInformation && (
             <section className="bg-gradient-to-br from-violet-50 to-indigo-50/60 border border-violet-200/90 rounded-2xl p-4 space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-violet-900">
                 <Headphones className="w-3.5 h-3.5 text-violet-600 shrink-0" aria-hidden="true" />
@@ -146,7 +245,7 @@ export function CaseDetailDrawer({
             </section>
           )}
 
-          {record.bankRequestedInformation && (
+          {!isBankRejected(record) && record.bankRequestedInformation && (
             <section className="bg-gradient-to-br from-teal-50/90 to-sky-50/60 border border-teal-200/90 rounded-2xl p-4 space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-teal-900">
                 <Building2 className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
@@ -410,7 +509,7 @@ export function CaseDetailDrawer({
             </section>
           )}
 
-          {record.status === 'pending_info' && (
+          {!isBankRejected(record) && record.status === 'pending_info' && (
             <section className="space-y-3 pb-6 border-b border-slate-100">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Respond with Requested Information

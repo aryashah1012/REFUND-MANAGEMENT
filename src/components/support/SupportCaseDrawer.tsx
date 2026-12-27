@@ -27,6 +27,9 @@ import {
   formatDate,
   formatDateTime,
   formatFileSize,
+  getBankResponseTimestamp,
+  getEffectiveCreditStatus,
+  isBankRejected,
 } from '../../services/refundRepository';
 import { StatusIndicator } from '../common/StatusIndicator';
 import { BankReviewBadge } from '../common/BankReviewBadge';
@@ -118,6 +121,9 @@ export function SupportCaseDrawer({
   const bt = record.bankTracking;
   const init = record.initiationTracking;
   const credit = record.creditTracking;
+  const rejected = isBankRejected(record);
+  const creditStatus = getEffectiveCreditStatus(record);
+  const bankResponseTimestamp = getBankResponseTimestamp(record);
 
   const toggleDocSelection = (docId: string) => {
     setSelectedDocIds((prev) =>
@@ -357,36 +363,38 @@ export function SupportCaseDrawer({
                 </select>
               </section>
 
-              <section className="space-y-2.5 pt-4 border-t border-slate-100">
-                <h3 className="text-xs font-semibold text-slate-800">
-                  Request Additional Information from Store
-                </h3>
-                <textarea
-                  rows={2}
-                  value={infoRequestInput}
-                  onChange={(e) => setInfoRequestInput(e.target.value)}
-                  placeholder="Describe the missing receipt, code, or inspection details needed..."
-                  className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-violet-500"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await onRequestInfo(record.caseId, infoRequestInput);
-                    if (!res.ok) {
-                      setFeedback({ type: 'error', text: res.message ?? 'Failed to send.' });
-                      return;
-                    }
-                    setInfoRequestInput('');
-                    setFeedback({
-                      type: 'ok',
-                      text: `Information request sent to ${record.storeBranchId} (now visible in Store Staff → Pending Information).`,
-                    });
-                  }}
-                  className="px-4 py-2 text-xs font-semibold text-violet-800 bg-violet-50 border border-violet-200 rounded-xl hover:bg-violet-100 transition-colors"
-                >
-                  Send Request to Store
-                </button>
-              </section>
+              {!rejected && (
+                <section className="space-y-2.5 pt-4 border-t border-slate-100">
+                  <h3 className="text-xs font-semibold text-slate-800">
+                    Request Additional Information from Store
+                  </h3>
+                  <textarea
+                    rows={2}
+                    value={infoRequestInput}
+                    onChange={(e) => setInfoRequestInput(e.target.value)}
+                    placeholder="Describe the missing receipt, code, or inspection details needed..."
+                    className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-violet-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await onRequestInfo(record.caseId, infoRequestInput);
+                      if (!res.ok) {
+                        setFeedback({ type: 'error', text: res.message ?? 'Failed to send.' });
+                        return;
+                      }
+                      setInfoRequestInput('');
+                      setFeedback({
+                        type: 'ok',
+                        text: `Information request sent to ${record.storeBranchId} (now visible in Store Staff → Pending Information).`,
+                      });
+                    }}
+                    className="px-4 py-2 text-xs font-semibold text-violet-800 bg-violet-50 border border-violet-200 rounded-xl hover:bg-violet-100 transition-colors"
+                  >
+                    Send Request to Store
+                  </button>
+                </section>
+              )}
 
               <section className="space-y-2.5 pt-4 border-t border-slate-100">
                 <h3 className="text-xs font-semibold text-slate-800">
@@ -677,11 +685,17 @@ export function SupportCaseDrawer({
                     </dd>
                   </div>
                   <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Approval Timestamp</dt>
+                    <dt className="text-slate-500">
+                      {rejected ? 'Rejection Timestamp' : 'Approval Timestamp'}
+                    </dt>
                     <dd className="mt-1 font-mono text-slate-900">
-                      {bt?.approvalTimestamp
-                        ? formatDateTime(bt.approvalTimestamp)
-                        : '—'}
+                      {rejected
+                        ? bankResponseTimestamp
+                          ? formatDateTime(bankResponseTimestamp)
+                          : '—'
+                        : bt?.approvalTimestamp
+                          ? formatDateTime(bt.approvalTimestamp)
+                          : '—'}
                     </dd>
                   </div>
                 </dl>
@@ -737,34 +751,40 @@ export function SupportCaseDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Stage 2 · Refund Initiation Tracking
                 </h3>
-                <dl className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Initiation Status</dt>
-                    <dd className="mt-1 font-medium text-slate-900 capitalize">
-                      {(init?.initiationStatus ?? 'awaiting_initiation').replace('_', ' ')}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Initiation Timestamp</dt>
-                    <dd className="mt-1 font-mono text-slate-900">
-                      {init?.initiationTimestamp
-                        ? formatDateTime(init.initiationTimestamp)
-                        : 'Not initiated'}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Initiating Institution</dt>
-                    <dd className="mt-1 text-slate-900">
-                      {init?.initiatingInstitution ?? 'Pending Bank Ops'}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Refund Txn Reference</dt>
-                    <dd className="mt-1 font-mono text-slate-900">
-                      {init?.refundTransactionReference ?? '—'}
-                    </dd>
-                  </div>
-                </dl>
+                {rejected ? (
+                  <p className="text-xs text-rose-800 bg-rose-50/70 border border-rose-200 rounded-xl px-3.5 py-2.5">
+                    <strong>Not Applicable:</strong> Refund payout initiation is blocked because Bank Operations rejected this refund.
+                  </p>
+                ) : (
+                  <dl className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <dt className="text-slate-500">Initiation Status</dt>
+                      <dd className="mt-1 font-medium text-slate-900 capitalize">
+                        {(init?.initiationStatus ?? 'awaiting_initiation').replace('_', ' ')}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <dt className="text-slate-500">Initiation Timestamp</dt>
+                      <dd className="mt-1 font-mono text-slate-900">
+                        {init?.initiationTimestamp
+                          ? formatDateTime(init.initiationTimestamp)
+                          : 'Not initiated'}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <dt className="text-slate-500">Initiating Institution</dt>
+                      <dd className="mt-1 text-slate-900">
+                        {init?.initiatingInstitution ?? 'Pending Bank Ops'}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <dt className="text-slate-500">Refund Txn Reference</dt>
+                      <dd className="mt-1 font-mono text-slate-900">
+                        {init?.refundTransactionReference ?? '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
               </section>
 
               <section className="space-y-3 pb-5 border-b border-slate-100">
@@ -772,42 +792,50 @@ export function SupportCaseDrawer({
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Stage 3 · Original Payment Source Credit
                   </h3>
-                  <CreditStatusBadge status={credit?.status ?? 'awaiting_initiation'} />
+                  <CreditStatusBadge status={creditStatus} />
                 </div>
-                <dl className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Credited Amount</dt>
-                    <dd className="mt-1 font-mono font-semibold text-slate-900">
-                      {credit?.creditedAmount !== undefined
-                        ? formatCurrency(credit.creditedAmount, record.currency)
-                        : 'Not confirmed'}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Credit Confirmation Time</dt>
-                    <dd className="mt-1 font-mono text-slate-900">
-                      {credit?.creditConfirmationTimestamp
-                        ? formatDateTime(credit.creditConfirmationTimestamp)
-                        : 'Awaiting confirmation'}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Refund Reference</dt>
-                    <dd className="mt-1 font-mono text-slate-900">
-                      {credit?.refundReferenceNumber ?? '—'}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-slate-500">Provider Confirmation Ref</dt>
-                    <dd className="mt-1 font-mono text-slate-900">
-                      {credit?.paymentProviderConfirmationRef ?? '—'}
-                    </dd>
-                  </div>
-                </dl>
-                {credit?.delayOrFailureNote && (
-                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                    {credit.delayOrFailureNote}
+                {rejected ? (
+                  <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                    Credit Stage is <strong>Not Applicable</strong> for a bank-rejected refund.
                   </p>
+                ) : (
+                  <>
+                    <dl className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-500">Credited Amount</dt>
+                        <dd className="mt-1 font-mono font-semibold text-slate-900">
+                          {credit?.creditedAmount !== undefined
+                            ? formatCurrency(credit.creditedAmount, record.currency)
+                            : 'Not confirmed'}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-500">Credit Confirmation Time</dt>
+                        <dd className="mt-1 font-mono text-slate-900">
+                          {credit?.creditConfirmationTimestamp
+                            ? formatDateTime(credit.creditConfirmationTimestamp)
+                            : 'Awaiting confirmation'}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-500">Refund Reference</dt>
+                        <dd className="mt-1 font-mono text-slate-900">
+                          {credit?.refundReferenceNumber ?? '—'}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-500">Provider Confirmation Ref</dt>
+                        <dd className="mt-1 font-mono text-slate-900">
+                          {credit?.paymentProviderConfirmationRef ?? '—'}
+                        </dd>
+                      </div>
+                    </dl>
+                    {credit?.delayOrFailureNote && (
+                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        {credit.delayOrFailureNote}
+                      </p>
+                    )}
+                  </>
                 )}
               </section>
 

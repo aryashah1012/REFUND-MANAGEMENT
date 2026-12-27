@@ -1,14 +1,22 @@
-import { CREDIT_STATUS_LABELS } from '../../services/refundRepository';
-import type { CreditTrackingStatus } from '../../types/refund';
+import {
+  CREDIT_STATUS_LABELS,
+  deriveCreditStageDisplay,
+} from '../../services/refundRepository';
+import type { CreditTrackingStatus, RefundRecord } from '../../types/refund';
 
 interface CreditStatusBadgeProps {
-  status: CreditTrackingStatus;
+  status?: CreditTrackingStatus;
+  record?: RefundRecord;
 }
 
 const CREDIT_BADGE_STYLES: Record<
   CreditTrackingStatus,
   { container: string; dot: string }
 > = {
+  not_applicable: {
+    container: 'bg-slate-100 text-slate-600 border-slate-300/80',
+    dot: 'bg-slate-400',
+  },
   awaiting_initiation: {
     container: 'bg-slate-50 text-slate-700 border-slate-200',
     dot: 'bg-slate-400',
@@ -31,8 +39,23 @@ const CREDIT_BADGE_STYLES: Record<
   },
 };
 
-export function CreditStatusBadge({ status }: CreditStatusBadgeProps) {
-  const style = CREDIT_BADGE_STYLES[status];
+export function CreditStatusBadge({ status, record }: CreditStatusBadgeProps) {
+  if (record) {
+    const derived = deriveCreditStageDisplay(record);
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium whitespace-nowrap ${derived.container}`}
+      >
+        <span
+          aria-hidden="true"
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${derived.dot}`}
+        />
+        <span>{derived.label}</span>
+      </span>
+    );
+  }
+  const safeStatus = status ?? 'awaiting_initiation';
+  const style = CREDIT_BADGE_STYLES[safeStatus];
   return (
     <span
       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium whitespace-nowrap ${style.container}`}
@@ -41,7 +64,7 @@ export function CreditStatusBadge({ status }: CreditStatusBadgeProps) {
         aria-hidden="true"
         className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`}
       />
-      <span>{CREDIT_STATUS_LABELS[status]}</span>
+      <span>{CREDIT_STATUS_LABELS[safeStatus]}</span>
     </span>
   );
 }

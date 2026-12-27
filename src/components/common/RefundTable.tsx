@@ -1,7 +1,12 @@
 import { ChevronRight, Inbox } from 'lucide-react';
 import type { RefundRecord } from '../../types/refund';
-import { formatCurrency, formatDate } from '../../services/refundRepository';
+import {
+  formatCurrency,
+  formatDate,
+} from '../../services/refundRepository';
 import { StatusIndicator } from './StatusIndicator';
+import { BankReviewBadge } from './BankReviewBadge';
+import { CreditStatusBadge } from './CreditStatusBadge';
 
 interface RefundTableProps {
   records: RefundRecord[];
@@ -39,7 +44,13 @@ export function RefundTable({
               Submission Date
             </th>
             <th scope="col" className="py-3.5 px-4 whitespace-nowrap">
-              Current Status
+              Bank Decision
+            </th>
+            <th scope="col" className="py-3.5 px-4 whitespace-nowrap">
+              Overall Refund Status
+            </th>
+            <th scope="col" className="py-3.5 px-4 whitespace-nowrap">
+              Credit Stage
             </th>
             <th scope="col" className="py-3.5 pr-6 pl-2 w-10">
               <span className="sr-only">Inspect</span>
@@ -71,7 +82,13 @@ export function RefundTable({
                 {formatDate(record.submissionDate)}
               </td>
               <td className="py-4 px-4 whitespace-nowrap">
-                <StatusIndicator status={record.status} />
+                <BankReviewBadge record={record} />
+              </td>
+              <td className="py-4 px-4 whitespace-nowrap">
+                <StatusIndicator record={record} />
+              </td>
+              <td className="py-4 px-4 whitespace-nowrap">
+                <CreditStatusBadge record={record} />
               </td>
               <td className="py-4 pr-6 pl-2 text-right whitespace-nowrap">
                 <button
@@ -91,7 +108,7 @@ export function RefundTable({
 
           {records.length === 0 && (
             <tr>
-              <td colSpan={7} className="py-14 px-6 text-center">
+              <td colSpan={9} className="py-14 px-6 text-center">
                 <div className="w-11 h-11 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 inline-flex items-center justify-center mb-3">
                   <Inbox className="w-5 h-5" aria-hidden="true" />
                 </div>

@@ -217,12 +217,18 @@ async function startServer(): Promise<void> {
       res.status(400).json({ ok: false, message: 'Invalid portal identifier.' });
       return;
     }
+    const rawSubRole = req.body?.paymentCompanyRole;
+    const paymentCompanyRole: 'manager' | 'officer' | undefined =
+      rawSubRole === 'manager' || rawSubRole === 'officer' ? rawSubRole : undefined;
     const result = authStore.createDevPreviewSession({
       portal,
       storeId: typeof req.body?.storeId === 'string' ? req.body.storeId : undefined,
       paymentCompanyId:
         typeof req.body?.paymentCompanyId === 'string' ? req.body.paymentCompanyId : undefined,
       bankId: typeof req.body?.bankId === 'string' ? req.body.bankId : undefined,
+      paymentCompanyRole,
+      officerId: typeof req.body?.officerId === 'string' ? req.body.officerId : undefined,
+      officerName: typeof req.body?.officerName === 'string' ? req.body.officerName : undefined,
     });
     if (!result.ok) {
       res.status(result.status).json({ ok: false, message: result.message });
@@ -605,13 +611,17 @@ async function startServer(): Promise<void> {
     }
   );
 
-  // PaySorter Support endpoints
+  // PaySorter Support / Manager & Officer endpoints
   app.post(
     '/api/refunds/:caseId/assign',
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
       const officerName = typeof req.body?.officerName === 'string' ? req.body.officerName : '';
-      sendRepoResult(res, refundStore.assignOfficer(req.authUser!, String(req.params.caseId), officerName));
+      const officerId = typeof req.body?.officerId === 'string' ? req.body.officerId : undefined;
+      sendRepoResult(
+        res,
+        refundStore.assignOfficer(req.authUser!, String(req.params.caseId), officerName, officerId)
+      );
     }
   );
 
@@ -648,13 +658,26 @@ async function startServer(): Promise<void> {
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
       const verified = Boolean(req.body?.verified);
+      const verificationStatus =
+        typeof req.body?.verificationStatus === 'string'
+          ? (req.body.verificationStatus as
+              | 'pending'
+              | 'verified'
+              | 'missing'
+              | 'unclear'
+              | 'inconsistent')
+          : undefined;
+      const verificationNote =
+        typeof req.body?.verificationNote === 'string' ? req.body.verificationNote : undefined;
       sendRepoResult(
         res,
         refundStore.verifyDocument(
           req.authUser!,
           String(req.params.caseId),
           String(req.params.docId),
-          verified
+          verified,
+          verificationStatus,
+          verificationNote
         )
       );
     }
@@ -665,7 +688,71 @@ async function startServer(): Promise<void> {
     requireAuth(['support_agent']),
     (req: AuthedRequest, res: Response) => {
       const docIds = Array.isArray(req.body?.docIds) ? req.body.docIds : [];
-      sendRepoResult(res, refundStore.forwardToBank(req.authUser!, String(req.params.caseId), docIds));
+      const bankId = typeof req.body?.bankId === 'string' ? req.body.bankId : undefined;
+      sendRepoResult(
+        res,
+        refundStore.forwardToBank(req.authUser!, String(req.params.caseId), docIds, bankId)
+      );
+    }
+  );
+
+  app.post(
+    '/api/refunds/:caseId/officer/tracking-note',
+    requireAuth(['support_agent']),
+    (req: AuthedRequest, res: Response) => {
+      const note = typeof req.body?.note === 'string' ? req.body.note : '';
+      sendRepoResult(
+        res,
+        refundStore.addOfficerTrackingNote(req.authUser!, String(req.params.caseId), note)
+      );
+    }
+  );
+
+  app.post(
+    '/api/refunds/:caseId/officer/submit-verification',
+    requireAuth(['support_agent']),
+    (req: AuthedRequest, res: Response) => {
+      const summaryOfWork =
+        typeof req.body?.summaryOfWork === 'string' ? req.body.summaryOfWork : '';
+      sendRepoResult(
+        res,
+        refundStore.submitForManagerVerification(
+          req.authUser!,
+          String(req.params.caseId),
+          summaryOfWork
+        )
+      );
+    }
+  );
+
+  app.post(
+    '/api/refunds/:caseId/manager/verify',
+    requireAuth(['support_agent']),
+    (req: AuthedRequest, res: Response) => {
+      const outcome = req.body?.outcome;
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes : '';
+      sendRepoResult(
+        res,
+        refundStore.managerVerifyOutcome(req.authUser!, String(req.params.caseId), outcome, notes)
+      );
+    }
+  );
+
+  app.post(
+    '/api/refunds/:caseId/manager/communicate-final',
+    requireAuth(['support_agent']),
+    (req: AuthedRequest, res: Response) => {
+      const outcomeStatus = req.body?.outcomeStatus;
+      const message = typeof req.body?.message === 'string' ? req.body.message : '';
+      sendRepoResult(
+        res,
+        refundStore.managerCommunicateFinal(
+          req.authUser!,
+          String(req.params.caseId),
+          outcomeStatus,
+          message
+        )
+      );
     }
   );
 

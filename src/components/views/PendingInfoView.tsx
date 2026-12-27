@@ -15,6 +15,8 @@ import {
   formatDateTime,
 } from '../../services/refundRepository';
 import { StatusIndicator } from '../common/StatusIndicator';
+import { BankReviewBadge } from '../common/BankReviewBadge';
+import { CreditStatusBadge } from '../common/CreditStatusBadge';
 import { InfoResponseForm } from '../common/InfoResponseForm';
 
 interface PendingInfoViewProps {
@@ -83,7 +85,9 @@ export function PendingInfoView({
                         <span className="font-mono text-sm font-bold text-slate-900">
                           {record.caseId}
                         </span>
-                        <StatusIndicator status={record.status} />
+                        <StatusIndicator record={record} />
+                        <BankReviewBadge record={record} />
+                        <CreditStatusBadge record={record} />
                         {latestResponse && (
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-teal-700">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

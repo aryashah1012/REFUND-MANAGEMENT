@@ -13,8 +13,11 @@ import {
   formatCurrency,
   formatDate,
   formatDateTime,
+  getEffectiveCreditStatus,
 } from '../../services/refundRepository';
 import { StatusIndicator } from '../common/StatusIndicator';
+import { BankReviewBadge } from '../common/BankReviewBadge';
+import { CreditStatusBadge } from '../common/CreditStatusBadge';
 
 interface SupportCasesViewProps {
   records: RefundRecord[];
@@ -81,7 +84,7 @@ export function SupportCasesView({
         if (statusFilter !== 'all' && r.status !== statusFilter) return false;
         if (
           creditFilter !== 'all' &&
-          (r.creditTracking?.status ?? 'awaiting_initiation') !== creditFilter
+          getEffectiveCreditStatus(r) !== creditFilter
         ) {
           return false;
         }
@@ -332,6 +335,8 @@ export function SupportCasesView({
                 <th className="py-3.5 px-3 whitespace-nowrap">Purchase Date</th>
                 <th className="py-3.5 px-3 whitespace-nowrap">Submission Timestamp</th>
                 <th className="py-3.5 px-3 whitespace-nowrap">Latest Store Response</th>
+                <th className="py-3.5 px-3 whitespace-nowrap">Bank Decision</th>
+                <th className="py-3.5 px-3 whitespace-nowrap">Credit Stage</th>
                 <th className="py-3.5 px-3 whitespace-nowrap">Current Refund Status</th>
                 <th className="py-3.5 pr-5 pl-2 w-8">
                   <span className="sr-only">Open</span>
@@ -411,6 +416,12 @@ export function SupportCasesView({
                       )}
                     </td>
                     <td className="py-3.5 px-3 whitespace-nowrap">
+                      <BankReviewBadge status={record.bankTracking?.bankReviewStatus ?? 'not_forwarded'} />
+                    </td>
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      <CreditStatusBadge status={getEffectiveCreditStatus(record)} />
+                    </td>
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <StatusIndicator status={record.status} />
                     </td>
                     <td className="py-3.5 pr-5 pl-2 text-right">
@@ -425,7 +436,7 @@ export function SupportCasesView({
 
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="py-12 px-6 text-center text-sm text-slate-500">
+                  <td colSpan={13} className="py-12 px-6 text-center text-sm text-slate-500">
                     No refund cases match the active filters.
                   </td>
                 </tr>
